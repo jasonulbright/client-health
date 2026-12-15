@@ -27,6 +27,12 @@
     necessary. The ActiveDirectory module is used when it is installed; else ADSI.
 #>
 
+# Logging, settings, the site choice and the window functions come from the vendored SuiteCommon copy. The guard keeps a
+# -Force import of this module (the background runspace does one) from resetting SuiteCommon state during a session.
+if (-not (Get-Module -Name SuiteCommon)) {
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\Lib\SuiteCommon\SuiteCommon.psd1') -Global -DisableNameChecking
+}
+
 Set-StrictMode -Version 2.0
 
 $script:ModuleRoot = Split-Path -Path $PSScriptRoot -Parent

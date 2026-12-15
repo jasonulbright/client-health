@@ -394,7 +394,7 @@
                         <TextBox x:Name="txtFilter" Width="160" Height="26" FontSize="12" Padding="6,4,6,4" Margin="0,0,12,6"
                                  Controls:TextBoxHelper.Watermark="Part of a name"
                                  AutomationProperties.Name="Filter"
-                                 ToolTip="Show only the computers whose name contains this text."/>
+                                 ToolTip="Show only the computers whose name or finding contains this text."/>
                         <CheckBox x:Name="chkOnlyFindings" Content="Only Computers With a Finding" FontSize="12" Margin="0,0,12,6" VerticalAlignment="Center"
                                   AutomationProperties.Name="Only Computers With a Finding"
                                   ToolTip="Hide the computers where every check passed."/>

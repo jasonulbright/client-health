@@ -1,0 +1,65 @@
+# Files and logs
+
+This page lists every folder and file that the tool writes.
+
+## Files beside the script
+
+| Path | Content |
+|---|---|
+| `ClientHealth.prefs.json` | The settings: DarkMode, SiteCode, SMSProvider, ThrottleLimit and Server. |
+| `ClientHealth.windowstate.json` | The active view and the size and position of the window. |
+| `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open Log File** opens it. |
+| `Logs\ClientHealth-startup-<yyyyMMdd-HHmmss>.txt` | The transcript of the start of the tool. |
+| `Logs\ClientHealth-crash-<yyyyMMdd-HHmmss>.txt` | The error of an unhandled exception. It is written only when one occurs. |
+
+With a site chosen in the AppPackager Suite launcher, the settings of the site are in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\client-health`.
+
+## The action log
+
+The tool writes each repair and each dry run to `ClientHealth-actions.log`.
+
+| Case | Path |
+|---|---|
+| A site is chosen | `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\client-health\ClientHealth-actions.log` |
+| No site is chosen | `Logs\ClientHealth-actions.log` beside the script |
+
+The tool appends to the file. The encoding is UTF-8 without a byte order mark. Each line has these fields, separated by ` | `.
+
+| Field | Content |
+|---|---|
+| StartedAt | The local time, `yyyy-MM-dd HH:mm:ss`. |
+| ActionId | Eight hexadecimal characters. The result notice shows the same id. |
+| Account | The Windows account that ran the action. |
+| Computer(s) | The computers of the action. |
+| Action | `Repair`. |
+| Mode | `Dry run` or `Run`. |
+| Outcome | `STARTED`, `OK`, `FAILED` or `CLOSED`. |
+| Summary | A short text. |
+
+Indented lines under a line give the steps. Lines that start with `Detail:` go to the file only, not to the window.
+
+## Reports
+
+| Case | Folder |
+|---|---|
+| The window | `Documents\ClientHealth`. The dialog lets you choose another folder. |
+| The command line, default | `Documents\ClientHealth` |
+| The command line under SYSTEM | `%windir%\Logs\WindowsRepair\ClientHealth` |
+
+A report has the name `ClientHealth-<yyyyMMdd-HHmmss>` and the extensions `.csv`, `-matrix.csv`, `.html` and, on the command line, `.json`.
+
+## Files on the target computers
+
+| Path | Written by |
+|---|---|
+| `C:\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer files. |
+| A JSON backup next to the log of the script | The repair of Unquoted program paths. |
+| A backup of `Registry.pol` | The repair of Group Policy Registry.pol. |
+| A backup of the WMI repository | The repair of the WMI repository. |
+| A temporary folder in `%windir%\Temp`, removed at the end | The scripts that the tool copies to the computer. |
+| `%windir%\CCM\Logs`, or `%windir%\Logs\WindowsRepair` when that folder does not exist | The logs of the repair scripts, on each target computer. |
+
+## Links
+
+- [Settings](settings.md)
+- [Repair](../core/repair.md)

@@ -4,6 +4,20 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.15.0003] - 2026-12-15
+
+## The app starts again, and a guide with images
+
+### Fixed
+
+- Load the shared library at start. In 2026.12.15.0001 and 2026.12.15.0002, `start-clienthealth.ps1` stopped with an error and the window did not open.
+- Say that a dry run is running, not a repair, when you close the window during a dry run.
+- Describe the filter correctly in its tooltip.
+
+### Added
+
+- Add the guide with images in both themes, and a new README.
+
 ## [2026.12.15.0002] - 2026-12-15
 
 ## Six new checks for the client

@@ -1,0 +1,29 @@
+{
+  "Count": 24,
+  "Images": [
+    "checks-light.png",
+    "checks-view.png",
+    "computers-filter.png",
+    "computers-light.png",
+    "computers-matrix.png",
+    "computers-only-findings.png",
+    "dry-run-matrix.png",
+    "dry-run-result.png",
+    "export-save-dialog.png",
+    "exported.png",
+    "options-about.png",
+    "options-bad-site-code.png",
+    "options-connection.png",
+    "options-light.png",
+    "repair-actions-on.png",
+    "repair-close-warning.png",
+    "repair-confirm-dialog.png",
+    "repair-confirm-light.png",
+    "scan-offline.png",
+    "scan-running.png",
+    "start-first-run.png",
+    "targets-computer-names.png",
+    "targets-no-names.png",
+    "targets-type-list.png"
+  ]
+}
