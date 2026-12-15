@@ -257,6 +257,7 @@ Describe 'Texts of the dialogs' {
     It 'names the action in the close warning of a repair' {
         Get-CloseWarningText -Kind Repair -ActionId 'ab12cd34' | Should -Match 'action ab12cd34'
         Get-CloseWarningText -Kind Scan | Should -Match 'changes nothing'
+        Get-CloseWarningText -Kind DryRun | Should -Match '^A dry run is still running'
     }
 }
 

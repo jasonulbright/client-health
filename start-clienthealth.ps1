@@ -39,7 +39,7 @@
 
 .NOTES
     ScriptName : start-clienthealth.ps1
-    Version    : 2026.12.15.0002
+    Version    : 2026.12.15.0003
     Updated    : 2026-12-15
 #>
 
@@ -488,7 +488,10 @@ function Get-ConfirmCountText {
 
 # The text of the close warning for the work that is still open.
 function Get-CloseWarningText {
-    param([Parameter(Mandatory)][ValidateSet('Scan', 'Repair')][string]$Kind, [string]$ActionId = '')
+    param([Parameter(Mandatory)][ValidateSet('Scan', 'DryRun', 'Repair')][string]$Kind, [string]$ActionId = '')
+    if ($Kind -eq 'DryRun') {
+        return 'A dry run is still running. A dry run changes nothing. Select Wait to keep the tool open, or Close Anyway to stop it.'
+    }
     if ($Kind -eq 'Repair') {
         return ("A repair is still running (action {0}). Close Anyway stops the wait. The repair can stop before it is complete, and the result is not known. The action log gets a CLOSED line for it.{1}Select Wait to keep the tool open." -f $ActionId, [Environment]::NewLine)
     }
@@ -1726,7 +1729,7 @@ function Show-ActionResultNotice {
 # Warns before the window closes while a scan or a repair runs. Wait is the default button and the Escape button, so Enter and
 # Esc do not close the tool. Returns 'Close' or 'Wait'.
 function Show-CloseWarningDialog {
-    param([Parameter(Mandatory)][ValidateSet('Scan', 'Repair')][string]$Kind, [string]$ActionId = '')
+    param([Parameter(Mandatory)][ValidateSet('Scan', 'DryRun', 'Repair')][string]$Kind, [string]$ActionId = '')
     $dlgXaml = @'
 <Controls:MetroWindow
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -1893,7 +1896,7 @@ Initialize-CheckList
 $window.Add_Closing({
     param($s, $e)
     if ($script:IsBusy) {
-        $answer = Show-CloseWarningDialog -Kind $(if ($script:WorkKind -eq 'Repair') { 'Repair' } else { 'Scan' }) -ActionId $(if ($script:ActionRun) { [string]$script:ActionRun.ActionId } else { '' })
+        $answer = Show-CloseWarningDialog -Kind $(if ($script:WorkKind -ne 'Repair') { 'Scan' } elseif ($script:ActionRun -and $script:ActionRun.DryRun) { 'DryRun' } else { 'Repair' }) -ActionId $(if ($script:ActionRun) { [string]$script:ActionRun.ActionId } else { '' })
         if ($answer -ne 'Close') { $e.Cancel = $true; return }
     }
     $script:WindowClosing = $true

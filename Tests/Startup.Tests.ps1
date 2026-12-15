@@ -72,3 +72,20 @@ Describe 'Actions are off at each start' {
         $script:Text | Should -Not -Match "Prefs\[?\.?'?ActionsEnabled"
     }
 }
+
+Describe 'Commands of the start script' {
+    # The script runs only with a window, so a fresh process imports the module as the script does and looks up every command
+    # that the script calls and does not define. A command of a module that nothing imports fails here.
+    It 'finds every command after it imports the module' {
+        $defined = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        $called = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) |
+                ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -and ($_ -match '^[A-Za-z]+-[A-Za-z]+$') -and ($defined -notcontains $_) } | Sort-Object -Unique)
+        $called | Should -Contain 'Resolve-SuiteToolSite'
+        $module = Join-Path $script:AppRoot 'Module\ClientHealth.psd1'
+        $hostExe = (Get-Process -Id $PID).Path
+        $code = "Import-Module -Name '{0}' -DisableNameChecking; foreach (`$n in '{1}'.Split(',')) {{ if (-not (Get-Command -Name `$n -ErrorAction SilentlyContinue)) {{ 'MISSING ' + `$n }} }}; 'DONE'" -f $module, ($called -join ',')
+        $out = @(& $hostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $code)
+        $out | Should -Contain 'DONE'
+        @($out | Where-Object { $_ -like 'MISSING *' }) | Should -BeNullOrEmpty
+    }
+}

@@ -1,0 +1,61 @@
+# Settings
+
+This page lists every setting with its default and where the tool stores it.
+
+## Window settings
+
+| Setting | Default | Where | Stored |
+|---|---|---|---|
+| Dark theme | On | Sidebar switch | At each change |
+| Computers at the Same Time (`ThrottleLimit`) | 32 | Checks view | At each scan |
+| Domain Controller (`Server`) | Empty | Computers view | At each scan |
+| Site code (`SiteCode`) | Empty | Options dialog | When you select OK |
+| SMS Provider (`SMSProvider`) | Empty | Options dialog | When you select OK |
+| Enable Actions | Off | Sidebar switch | Never. It is off at each start. |
+| Active view | Computers | Sidebar | When you close the tool |
+
+The window stores the first five settings in `ClientHealth.prefs.json` and the active view in `ClientHealth.windowstate.json`. With a site chosen in the AppPackager Suite launcher, the site code and the SMS Provider go to the settings of that site. Without a site, the environment variables `SUITE_CM_SITECODE` and `SUITE_CM_PROVIDER` fill an empty site code or SMS Provider.
+
+## Check settings
+
+The check settings are in [Reference: checks](checks.md). They are not in the window. Change one in one of two ways.
+
+- On the command line, with `-CheckParameter`, keyed by check id:
+
+  ```powershell
+  .\Invoke-ClientHealth.ps1 -ComputerName PC01 -CheckParameter @{ DiskSpace = @{ MinFreeGB = 20 } }
+  ```
+
+- In the check file in the `Checks` folder.
+
+| Check id | Setting | Default |
+|---|---|---|
+| CcmCache | MaxNonPersistentMB | 20480 |
+| CcmCache | MinFreePercent | 10 |
+| CcmCache | MaxItemCount | 0 (off) |
+| PolicyPlatform | SampleClassCount | 5 |
+| ProvisioningMode | MinHours | 4 |
+| ProvisioningMode | RegistryPath | HKLM:\SOFTWARE\Microsoft\CCM\CcmExec |
+| InventoryAge | MaxDays | 7 (0 checks nothing) |
+| ClientServices | AutomaticServices | winmgmt,RpcSs,LanmanServer |
+| ClientServices | AutomaticOrManualServices | BITS,wuauserv |
+| AdminShare | Shares | ADMIN$,SYSTEMDRIVE |
+| TimeSync | MaxOffsetSeconds | 2 |
+| MsvcRuntime | IncludeDebug | false |
+| MsvcRuntime | CheckFiles | true |
+| DiskSpace | MinFreeGB | 40 (0 is off) |
+| DiskSpace | MinFreePercent | 20 (0 is off) |
+| DiskSpace | Drives | System |
+| UserProfile | Days | 90 |
+
+## Environment variables
+
+| Variable | Use |
+|---|---|
+| SUITE_CM_SITECODE | Fills the site code when it is empty and no site is chosen. |
+| SUITE_CM_PROVIDER | Fills the SMS Provider when it is empty and no site is chosen. |
+
+## Links
+
+- [Files and logs](files-and-logs.md)
+- [Options dialog](../core/options.md)
