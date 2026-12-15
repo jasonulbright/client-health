@@ -834,7 +834,7 @@ function Get-ClientHealthShownText {
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
-    param([string]$Status, [string]$Message)
+    param([string]$Status, [string]$Message, [string]$ErrorText = '')
     $strShown = $Message
     $strReason = ''
     $hashFixed = @{
@@ -845,6 +845,9 @@ function Get-ClientHealthShownText {
     if ($hashFixed.ContainsKey($Status) -and -not [string]::IsNullOrEmpty($Message)) {
         $strShown = $hashFixed[$Status]
         $strReason = $Message
+    }
+    if (-not [string]::IsNullOrEmpty($ErrorText)) {
+        $strReason = ('{0} {1}' -f $strReason, $ErrorText).Trim()
     }
     [pscustomobject]@{ Finding = $strShown; Reason = $strReason }
 }
@@ -1157,7 +1160,7 @@ function Invoke-ClientHealthCheckRun {
             $strScriptStatus = [string](Get-ClientHealthValue -InputObject $objRow -Name 'Status')
             $strStatus = ConvertTo-ClientHealthStatus -ExitCode $intCode -Mode $Mode -ScriptStatus $strScriptStatus -DetectsProblems $Check.DetectsProblems
             $strLog = [string](Get-ClientHealthValue -InputObject $objRow -Name 'LogPath')
-            $objShown = Get-ClientHealthShownText -Status $strStatus -Message ([string](Get-ClientHealthValue -InputObject $objRow -Name 'Message'))
+            $objShown = Get-ClientHealthShownText -Status $strStatus -Message ([string](Get-ClientHealthValue -InputObject $objRow -Name 'Message')) -ErrorText ([string](Get-ClientHealthValue -InputObject $objRow -Name 'ErrorText'))
             New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status $strStatus -ExitCode $intCode `
                 -Finding $objShown.Finding -Reason $objShown.Reason -ScriptStatus $strScriptStatus -LogPath $strLog -Detail $objRow -Local $boolLocal
         }
@@ -1228,7 +1231,7 @@ function Invoke-ClientHealthCheckRun {
         if (($Mode -eq 'Check') -and ($strStatus -eq 'Issue') -and -not $Check.DetectsProblems) {
             $strStatus = 'Available'
         }
-        $objShown = Get-ClientHealthShownText -Status $strStatus -Message ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Message'))
+        $objShown = Get-ClientHealthShownText -Status $strStatus -Message ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Message')) -ErrorText ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'ErrorText'))
         New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status $strStatus -ExitCode $script:ExitCodeFromStatus[$strStatus] `
             -Finding $objShown.Finding -Reason $objShown.Reason -ScriptStatus ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Status')) -Detail $objAnswer -Local $boolLocal
     }

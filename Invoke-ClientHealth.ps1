@@ -141,7 +141,7 @@
 .NOTES
     Windows PowerShell 5.1 and PowerShell 7 on Windows.
 
-    Version: 2026.12.15.0001
+    Version: 2026.12.15.0002
 #>
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High', DefaultParameterSetName = 'Scan')]
 param(

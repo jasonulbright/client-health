@@ -130,16 +130,240 @@ Describe 'Get-ClientHealthCheck' {
     }
     It 'Loads every definition in the real Checks folder' {
         $arrReal = @(Get-ClientHealthCheck -Id 'All' -WarningVariable arrWarn -WarningAction SilentlyContinue)
-        $arrReal.Count | Should -BeGreaterOrEqual 15
+        $arrReal.Count | Should -BeGreaterOrEqual 21
         @($arrWarn).Count | Should -Be 0
         @($arrReal | Where-Object { -not $_.Available }).Count | Should -Be 0
-        foreach ($strId in @('CcmCache', 'PolicyPlatform', 'MsvcRuntime', 'DiskSpace')) {
+        foreach ($strId in @('CcmCache', 'PolicyPlatform', 'MsvcRuntime', 'DiskSpace', 'ClientServices', 'AdminShare', 'ProvisioningMode', 'SiteAssignment', 'InventoryAge', 'DnsRegistration')) {
             $arrReal.Id | Should -Contain $strId
         }
         (Get-ClientHealthCheck -Id 'CcmCache').CanRepair | Should -BeTrue
         (Get-ClientHealthCheck -Id 'PolicyPlatform').CanRepair | Should -BeTrue
         (Get-ClientHealthCheck -Id 'MsvcRuntime').CanRepair | Should -BeFalse
         (Get-ClientHealthCheck -Id 'DiskSpace').CanRepair | Should -BeFalse
+        (Get-ClientHealthCheck -Id 'ClientServices').CanRepair | Should -BeTrue
+        (Get-ClientHealthCheck -Id 'AdminShare').CanRepair | Should -BeFalse
+        (Get-ClientHealthCheck -Id 'ProvisioningMode').CanRepair | Should -BeTrue
+        (Get-ClientHealthCheck -Id 'SiteAssignment').CanRepair | Should -BeFalse
+        (Get-ClientHealthCheck -Id 'InventoryAge').CanRepair | Should -BeTrue
+        (Get-ClientHealthCheck -Id 'DnsRegistration').CanRepair | Should -BeFalse
+    }
+}
+
+Describe 'Definitions of the phase 2 checks' {
+    BeforeAll {
+        $script:arrPhase2 = @('ClientServices', 'AdminShare', 'ProvisioningMode', 'SiteAssignment', 'InventoryAge', 'DnsRegistration')
+        $script:strRealChecks = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'Checks'
+    }
+    It 'Gives each check the fields of a ScriptBlock check and runs it by default' {
+        foreach ($strId in $script:arrPhase2) {
+            $objCheck = Get-ClientHealthCheck -Id $strId
+            $objCheck.Kind | Should -Be 'ScriptBlock' -Because $strId
+            $objCheck.Default | Should -BeTrue -Because $strId
+            $objCheck.DetectsProblems | Should -BeTrue -Because $strId
+            $objCheck.Name | Should -Not -BeNullOrEmpty -Because $strId
+            $objCheck.ColumnTitle | Should -Not -BeNullOrEmpty -Because $strId
+            $objCheck.Description | Should -Match '\.$' -Because $strId
+            $objCheck.ManualAction | Should -Not -BeNullOrEmpty -Because $strId
+        }
+    }
+    It 'Never builds the message of a row from exception text' {
+        foreach ($strId in $script:arrPhase2) {
+            $objCheck = Get-ClientHealthCheck -Id $strId
+            $arrBad = @(Get-Content -LiteralPath $objCheck.DefinitionFile | Where-Object { $_ -match '^\s*Message\s*=.*(Exception|\$Error)' })
+            $arrBad.Count | Should -Be 0 -Because $strId
+        }
+    }
+}
+
+Describe 'ClientServices check' {
+    BeforeAll {
+        $script:objServices = Get-ClientHealthCheck -Id 'ClientServices'
+    }
+    It 'Defaults to the services of Learn and of the client' {
+        $script:objServices.Settings.AutomaticServices | Should -Be 'winmgmt,RpcSs,LanmanServer'
+        $script:objServices.Settings.AutomaticOrManualServices | Should -Be 'BITS,wuauserv'
+    }
+    It 'Passes when the services exist and run' {
+        $objRow = Invoke-ClientHealthScan -Check $script:objServices -CheckParameter @{ ClientServices = @{ AutomaticServices = 'winmgmt,RpcSs'; AutomaticOrManualServices = 'BITS,wuauserv' } }
+        $objRow.Status | Should -Be 'Healthy'
+        $objRow.Finding | Should -Match 'winmgmt Automatic Running'
+    }
+    It 'Reports a missing service by name and has no repair for it' {
+        $objRow = Invoke-ClientHealthScan -Check $script:objServices -CheckParameter @{ ClientServices = @{ AutomaticServices = 'winmgmt'; AutomaticOrManualServices = 'ZzNoSuchService' } }
+        $objRow.Status | Should -Be 'Issue'
+        $objRow.Finding | Should -Match 'ZzNoSuchService is missing'
+        $objRow.CanRepair | Should -BeFalse
+    }
+    It 'Does not run when both lists are empty' {
+        $objRow = Invoke-ClientHealthScan -Check $script:objServices -CheckParameter @{ ClientServices = @{ AutomaticServices = ''; AutomaticOrManualServices = '' } }
+        $objRow.Status | Should -Be 'NotRun'
+    }
+    It 'Changes nothing in a dry run and refuses to repair a missing service' {
+        $hashSetting = @{ AutomaticServices = 'winmgmt'; AutomaticOrManualServices = 'ZzNoSuchService'; WhatIf = $true }
+        $objAnswer = & $script:objServices.Repair $hashSetting
+        $objAnswer.Status | Should -Be 'RepairFailed'
+        $objAnswer.Message | Should -Match 'ZzNoSuchService'
+        $hashOkSetting = @{ AutomaticServices = 'winmgmt'; AutomaticOrManualServices = 'BITS'; WhatIf = $true }
+        (& $script:objServices.Repair $hashOkSetting).Status | Should -Be 'Healthy'
+    }
+}
+
+Describe 'AdminShare check' {
+    BeforeAll {
+        $script:objShare = Get-ClientHealthCheck -Id 'AdminShare'
+    }
+    It 'Passes when ADMIN$ and the share of the Windows drive exist' {
+        $objRow = Invoke-ClientHealthScan -Check $script:objShare
+        $objRow.Status | Should -Be 'Healthy'
+        $objRow.Finding | Should -Match 'ADMIN\$'
+        $objRow.Finding | Should -Match ([regex]::Escape(('{0}$' -f $env:SystemDrive.TrimEnd(':'))))
+    }
+    It 'Reports a missing share by name and has no automatic repair' {
+        $objRow = Invoke-ClientHealthScan -Check $script:objShare -CheckParameter @{ AdminShare = @{ Shares = 'ADMIN$,ZzNoShare$' } }
+        $objRow.Status | Should -Be 'Issue'
+        $objRow.Finding | Should -Match 'ZzNoShare\$'
+        $objRow.CanRepair | Should -BeFalse
+        $objRow.ProposedFix | Should -Match '^Manual: '
+    }
+    It 'Does not run when the list of shares is empty' {
+        (Invoke-ClientHealthScan -Check $script:objShare -CheckParameter @{ AdminShare = @{ Shares = '' } }).Status | Should -Be 'NotRun'
+    }
+}
+
+Describe 'ProvisioningMode check' {
+    BeforeDiscovery {
+        $script:boolHasClient = ($null -ne (Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue))
+    }
+    BeforeAll {
+        $script:objProvisioning = Get-ClientHealthCheck -Id 'ProvisioningMode'
+        # A scratch key stands in for the CcmExec key, so the test never touches the client.
+        $script:strScratch = 'HKCU:\Software\ClientHealthTest-{0}' -f [guid]::NewGuid().ToString('N')
+        [void](New-Item -Path $script:strScratch -Force)
+    }
+    AfterAll {
+        Remove-Item -LiteralPath $script:strScratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    It 'Defaults to 4 hours and the CcmExec key, with a repair' {
+        $script:objProvisioning.Settings.MinHours | Should -Be 4
+        $script:objProvisioning.Settings.RegistryPath | Should -Be 'HKLM:\SOFTWARE\Microsoft\CCM\CcmExec'
+        $script:objProvisioning.CanRepair | Should -BeTrue
+    }
+    It 'Gives NotRun with a fixed message when the client is not installed' -Skip:$script:boolHasClient {
+        $objRow = Invoke-ClientHealthScan -Check $script:objProvisioning
+        $objRow.Status | Should -Be 'NotRun'
+        $objRow.Finding | Should -Be 'The ConfigMgr client is not installed (no CcmExec service).'
+    }
+    It 'Passes when the mode is false' -Skip:(-not $script:boolHasClient) {
+        Set-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningMode' -Value 'false'
+        $objRow = Invoke-ClientHealthScan -Check $script:objProvisioning -CheckParameter @{ ProvisioningMode = @{ RegistryPath = $script:strScratch } }
+        $objRow.Status | Should -Be 'Healthy'
+        $objRow.Finding | Should -Be 'The client is not in provisioning mode.'
+    }
+    It 'Reports a client that has been in the mode longer than the limit' -Skip:(-not $script:boolHasClient) {
+        Set-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningMode' -Value 'true'
+        $lngOld = [int64]([DateTimeOffset]::UtcNow.AddHours(-30).ToUnixTimeSeconds())
+        Set-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningEnabledTime' -Value $lngOld
+        $objRow = Invoke-ClientHealthScan -Check $script:objProvisioning -CheckParameter @{ ProvisioningMode = @{ RegistryPath = $script:strScratch } }
+        $objRow.Status | Should -Be 'Issue'
+        $objRow.Finding | Should -Match 'provisioning mode since'
+        $objRow.Finding | Should -Match '30 hours'
+    }
+    It 'Accepts a client that entered the mode a short time ago' -Skip:(-not $script:boolHasClient) {
+        Set-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningMode' -Value 'true'
+        $lngNow = [int64]([DateTimeOffset]::UtcNow.AddMinutes(-20).ToUnixTimeSeconds())
+        Set-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningEnabledTime' -Value $lngNow
+        $objRow = Invoke-ClientHealthScan -Check $script:objProvisioning -CheckParameter @{ ProvisioningMode = @{ RegistryPath = $script:strScratch } }
+        $objRow.Status | Should -Be 'Healthy'
+        $objRow.Finding | Should -Match 'task sequence can be running'
+    }
+    It 'Reports a mode with an unknown start and gives a dry run that changes nothing' -Skip:(-not $script:boolHasClient) {
+        Set-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningMode' -Value 'true'
+        Remove-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningEnabledTime' -ErrorAction SilentlyContinue
+        $hashParam = @{ ProvisioningMode = @{ RegistryPath = $script:strScratch } }
+        $objRow = Invoke-ClientHealthScan -Check $script:objProvisioning -CheckParameter $hashParam
+        $objRow.Status | Should -Be 'Issue'
+        $objRow.Finding | Should -Match 'unknown time'
+        $objRow.CanRepair | Should -BeFalse
+        Set-ItemProperty -LiteralPath $script:strScratch -Name 'ProvisioningEnabledTime' -Value ([int64]([DateTimeOffset]::UtcNow.AddHours(-30).ToUnixTimeSeconds()))
+        $objRow = Invoke-ClientHealthScan -Check $script:objProvisioning -CheckParameter $hashParam
+        $objRow.CanRepair | Should -BeTrue
+        $objDry = @(Invoke-ClientHealthRepair -Result $objRow -Check $script:objProvisioning -CheckParameter $hashParam -WhatIf)[0]
+        $objDry.Mode | Should -Be 'WhatIf'
+        $objDry.Finding | Should -Match '^What if: '
+        (Get-ItemProperty -LiteralPath $script:strScratch).ProvisioningMode | Should -Be 'true'
+    }
+}
+
+Describe 'SiteAssignment check' {
+    BeforeDiscovery {
+        $script:boolHasClient = ($null -ne (Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue))
+    }
+    BeforeAll {
+        $script:objSite = Get-ClientHealthCheck -Id 'SiteAssignment'
+    }
+    It 'Reports only' {
+        $script:objSite.CanRepair | Should -BeFalse
+    }
+    It 'Gives NotRun with a fixed message when the client is not installed' -Skip:$script:boolHasClient {
+        $objRow = Invoke-ClientHealthScan -Check $script:objSite
+        $objRow.Status | Should -Be 'NotRun'
+        $objRow.Finding | Should -Be 'The ConfigMgr client is not installed (no CcmExec service).'
+    }
+    It 'Names the site code and the management point of an assigned client' -Skip:(-not $script:boolHasClient) {
+        $objRow = Invoke-ClientHealthScan -Check $script:objSite
+        $objRow.Status | Should -BeIn 'Healthy', 'Issue'
+        if ($objRow.Status -eq 'Healthy') {
+            $objRow.Finding | Should -Match 'assigned to site [A-Za-z0-9]{3}\.'
+            $objRow.Detail.ManagementPoint | Should -Not -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'InventoryAge check' {
+    BeforeDiscovery {
+        $script:boolHasClient = ($null -ne (Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue))
+    }
+    BeforeAll {
+        $script:objInventory = Get-ClientHealthCheck -Id 'InventoryAge'
+    }
+    It 'Defaults to 7 days, with a repair' {
+        $script:objInventory.Settings.MaxDays | Should -Be 7
+        $script:objInventory.CanRepair | Should -BeTrue
+    }
+    It 'Does not run when MaxDays is 0' {
+        (Invoke-ClientHealthScan -Check $script:objInventory -CheckParameter @{ InventoryAge = @{ MaxDays = 0 } }).Status | Should -Be 'NotRun'
+    }
+    It 'Gives NotRun with a fixed message when the client is not installed' -Skip:$script:boolHasClient {
+        $objRow = Invoke-ClientHealthScan -Check $script:objInventory
+        $objRow.Status | Should -Be 'NotRun'
+        $objRow.Finding | Should -Be 'The ConfigMgr client is not installed (no CcmExec service).'
+    }
+    It 'Reports a report that is older than the limit and gives a dry run that triggers nothing' -Skip:(-not $script:boolHasClient) {
+        $hashParam = @{ InventoryAge = @{ MaxDays = 0.00001 } }
+        $objRow = Invoke-ClientHealthScan -Check $script:objInventory -CheckParameter $hashParam
+        $objRow.Status | Should -Be 'Issue'
+        $objRow.CanRepair | Should -BeTrue
+        $objDry = @(Invoke-ClientHealthRepair -Result $objRow -Check $script:objInventory -CheckParameter $hashParam -WhatIf)[0]
+        $objDry.Mode | Should -Be 'WhatIf'
+        $objDry.Finding | Should -Match '^What if: call TriggerSchedule with \{00000000-0000-0000-0000-000000000001\}'
+    }
+}
+
+Describe 'DnsRegistration check' {
+    BeforeAll {
+        $script:objDns = Get-ClientHealthCheck -Id 'DnsRegistration'
+    }
+    It 'Reports only' {
+        $script:objDns.CanRepair | Should -BeFalse
+        $script:objDns.ManualAction | Should -Match 'ipconfig /registerdns'
+    }
+    It 'Gives a result that names the DNS host name, or NotRun on a computer with no DNS domain' {
+        $objRow = Invoke-ClientHealthScan -Check $script:objDns
+        $objRow.Status | Should -BeIn 'Healthy', 'Issue', 'NotRun'
+        if ($objRow.Status -eq 'Healthy') {
+            $objRow.Finding | Should -Match 'resolves to'
+            $objRow.Finding | Should -Match ([regex]::Escape($env:COMPUTERNAME.ToLowerInvariant()))
+        }
     }
 }
 
@@ -343,5 +567,13 @@ Describe 'Text that the window can show' {
         $strComputer = 'PC1'
         $objRow = New-ClientHealthResult -ComputerName $strComputer -CheckId 'X' -CheckName 'X' -Status 'Available' -ExitCode 1 -Finding 'ok'
         $objRow.ExitCode | Should -Be 0
+    }
+}
+
+Describe 'Reason of a failed row' {
+    It 'adds the error text of a check to the reason and keeps the message fixed' {
+        $objShown = & (Get-Module -Name 'ClientHealth') { Get-ClientHealthShownText -Status 'Error' -Message 'The list did not answer.' -ErrorText 'Access is denied.' }
+        $objShown.Finding | Should -Be 'The check stopped. The log file has the reason.'
+        $objShown.Reason | Should -Match 'The list did not answer\. Access is denied\.'
     }
 }
