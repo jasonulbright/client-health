@@ -69,10 +69,9 @@ if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     $fwd   = New-Object -TypeName 'System.Collections.Generic.List[string]'
     $fwd.AddRange([string[]]@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', $PSCommandPath))
     foreach ($objPair in $PSBoundParameters.GetEnumerator()) {
-        foreach ($strValue in @($objPair.Value)) {
-            $fwd.Add(('-{0}' -f $objPair.Key))
-            $fwd.Add([string]$strValue)
-        }
+        $fwd.Add(('-{0}' -f $objPair.Key))
+        if ($objPair.Value -is [System.Management.Automation.SwitchParameter]) { continue }
+        $fwd.Add((@($objPair.Value) -join ','))
     }
     $strArgument = (@($fwd | ForEach-Object { if ($_ -match '\s') { '"{0}"' -f $_ } else { $_ } }) -join ' ')
     Start-Process -FilePath $psExe -ArgumentList $strArgument | Out-Null
@@ -560,7 +559,10 @@ function Write-ActionLog {
 function Get-RepairSummary {
     param([AllowNull()][object[]]$Row, [bool]$DryRun = $false)
     $arrRow = @($Row | Where-Object { $null -ne $_ -and @('Repair', 'WhatIf') -contains [string]$_.Mode })
-    $arrBad = @($arrRow | Where-Object { @('RepairFailed', 'Error', 'Unreachable') -contains [string]$_.Status })
+    # A repair that left the issue or did not run is not done. A dry run that did not run is not done either.
+    $arrNotDone = @('RepairFailed', 'Error', 'Unreachable', 'NotRun')
+    if (-not $DryRun) { $arrNotDone += 'Issue' }
+    $arrBad = @($arrRow | Where-Object { $arrNotDone -contains [string]$_.Status })
     $intComputer = @($arrRow | Select-Object -ExpandProperty 'ComputerName' -Unique).Count
     $strVerb = $(if ($DryRun) { 'Dry run' } else { 'Repair' })
     $strSummary = '{0} of {1} computers ended. {2} results, {3} not done.' -f $strVerb, $intComputer, $arrRow.Count, $arrBad.Count
@@ -673,12 +675,17 @@ function Add-ResultRow {
     foreach ($objRow in @($Row | Where-Object { $null -ne $_ })) {
         $script:ResultList.Add($objRow)
         $script:Latest[('{0}|{1}' -f $objRow.ComputerName, $objRow.CheckId)] = $objRow
+        # The reason of a failure goes to the log file only. The window shows fixed text.
+        if (-not [string]::IsNullOrEmpty([string]$objRow.Reason)) {
+            try { Write-Log -Message ('{0}: {1}: {2}' -f $objRow.ComputerName, $objRow.Check, $objRow.Reason) -Quiet } catch { $null = $_ }
+        }
     }
 }
 
 function Update-Matrix {
     # -KeepSelection keeps the ticks of the person. Without it, every computer with a repairable finding is ticked.
     param([switch]$KeepSelection)
+    $script:BulkTick = $true
     $hashTick = @{}
     if ($KeepSelection) { foreach ($objRow in $tblMatrix.Rows) { $hashTick[[string]$objRow['Computer']] = [bool]$objRow['Selected'] } }
     $gridMatrix.ItemsSource = $null
@@ -737,6 +744,7 @@ function Update-Matrix {
         $objNew['Search'] = ($listSearch -join ' ')
         $tblMatrix.Rows.Add($objNew)
     }
+    $script:BulkTick = $false
     $gridMatrix.ItemsSource = $tblMatrix.DefaultView
 }
 
@@ -791,7 +799,8 @@ function Update-ControlState {
 }
 
 # A tick in the matrix changes the Repair and Dry Run buttons.
-$tblMatrix.Add_ColumnChanged({ param($s, $e) if ($e.Column.ColumnName -eq 'Selected') { Update-ControlState } })
+$script:BulkTick = $false
+$tblMatrix.Add_ColumnChanged({ param($s, $e) if (($e.Column.ColumnName -eq 'Selected') -and -not $script:BulkTick) { Update-ControlState } })
 
 # === View switching ===
 $script:ViewMeta = @{
@@ -1135,8 +1144,16 @@ $btnBrowse.Add_Click({
 })
 $txtFilter.Add_TextChanged({ Update-Filter })
 $chkOnlyFindings.Add_Click({ Update-Filter })
-$btnTickFindings.Add_Click({ foreach ($objRow in $tblMatrix.Rows) { $objRow['Selected'] = [bool]$objRow['CanRepair'] -and [bool]$objRow['HasFinding'] } })
-$btnClearTicks.Add_Click({ foreach ($objRow in $tblMatrix.Rows) { $objRow['Selected'] = $false } })
+$btnTickFindings.Add_Click({
+    $script:BulkTick = $true
+    try { foreach ($objRow in $tblMatrix.Rows) { $objRow['Selected'] = [bool]$objRow['CanRepair'] -and [bool]$objRow['HasFinding'] } } finally { $script:BulkTick = $false }
+    Update-ControlState
+})
+$btnClearTicks.Add_Click({
+    $script:BulkTick = $true
+    try { foreach ($objRow in $tblMatrix.Rows) { $objRow['Selected'] = $false } } finally { $script:BulkTick = $false }
+    Update-ControlState
+})
 $gridMatrix.Add_SelectionChanged({ Update-Detail })
 
 $btnChecksAll.Add_Click({ foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $true } })

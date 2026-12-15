@@ -378,18 +378,18 @@ end {
             try {
                 [void](Get-CimInstance -ClassName 'Win32_OperatingSystem' -ErrorAction Stop)
             } catch {
-                $listFail.Add('Win32_OperatingSystem: ' + $_.Exception.Message)
+                $listFail.Add('Win32_OperatingSystem: ' + ' did not answer')
             }
             try {
                 [void](Get-CimClass -Namespace 'root\default' -ClassName 'StdRegProv' -ErrorAction Stop)
             } catch {
-                $listFail.Add('root\default StdRegProv: ' + $_.Exception.Message)
+                $listFail.Add('root\default StdRegProv: ' + ' did not answer')
             }
             if ($boolCcm) {
                 try {
                     [void](Get-CimInstance -Namespace 'root\ccm' -ClassName 'SMS_Client' -ErrorAction Stop)
                 } catch {
-                    $listFail.Add('root\ccm SMS_Client: ' + $_.Exception.Message)
+                    $listFail.Add('root\ccm SMS_Client: ' + ' did not answer')
                 }
             }
             return $listFail.ToArray()

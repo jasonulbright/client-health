@@ -22,8 +22,8 @@
 
     Repair:
       -Grid    Shows the rows in Out-GridView. Select the rows to repair and select OK.
-               The tool asks once more before the repair starts (-Confirm:$false skips
-               the question).
+               The tool asks again for each check before the repair starts
+               (-Confirm:$false skips the question).
       -Repair  Repairs all rows that have an automatic repair, or only the checks in
                -RepairCheck. A row with Status Available (an on-demand action, for
                example the Windows Update reset) is repaired only when -RepairCheck
@@ -319,6 +319,10 @@ end {
     if ($PSBoundParameters.ContainsKey('Check')) {
         $hashCheckQuery['Id'] = $Check
     }
+    # A check that -RepairCheck names is scanned too, also when it is an on-demand check.
+    if ($Repair -and $PSBoundParameters.ContainsKey('RepairCheck') -and -not $PSBoundParameters.ContainsKey('Check')) {
+        $hashCheckQuery['IncludeOnDemand'] = $true
+    }
     $arrCheck = @(Get-ClientHealthCheck @hashCheckQuery)
     if ($arrCheck.Count -eq 0) {
         Write-Warning -Message 'No check was selected. -ListChecks shows the Ids.'
@@ -379,7 +383,7 @@ end {
 
     # Repair, then check again.
     if ($arrSelected.Count -gt 0) {
-        # The repair asks once (ConfirmImpact High). -Confirm:$false skips the question.
+        # The repair asks for each check (ConfirmImpact High). -Confirm:$false skips the question.
         # A run with no console (SYSTEM, ConfigMgr) cannot answer, so it does not ask.
         $hashConfirm = @{ WhatIf = [bool]$WhatIfPreference }
         if ($PSBoundParameters.ContainsKey('Confirm')) {

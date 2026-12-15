@@ -774,6 +774,10 @@ function New-ClientHealthResult {
         [bool]$Local = $false,
         [string]$Reason = ''
     )
+    # An on-demand row is not a problem, so it has exit code 0.
+    if ($Status -eq 'Available') {
+        $ExitCode = 0
+    }
     $strId = $CheckId
     $strName = $CheckName
     $strProposed = ''
@@ -818,6 +822,31 @@ function New-ClientHealthResult {
         Detail = $Detail
         Reason = $Reason
     }
+}
+
+function Get-ClientHealthShownText {
+    <#
+    .SYNOPSIS
+        Returns the text of a result row that the window can show.
+    .DESCRIPTION
+        A script puts the text of an exception in its message when a check or a repair fails. The window shows fixed text only, so a
+        row with the status Error, RepairFailed or Unreachable gets a fixed finding, and the text of the script goes to Reason for the log.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([string]$Status, [string]$Message)
+    $strShown = $Message
+    $strReason = ''
+    $hashFixed = @{
+        Error = 'The check stopped. The log file has the reason.'
+        RepairFailed = 'The repair failed. The log file has the reason.'
+        Unreachable = 'The computer did not answer. The log file has the reason.'
+    }
+    if ($hashFixed.ContainsKey($Status) -and -not [string]::IsNullOrEmpty($Message)) {
+        $strShown = $hashFixed[$Status]
+        $strReason = $Message
+    }
+    [pscustomobject]@{ Finding = $strShown; Reason = $strReason }
 }
 
 function ConvertTo-ClientHealthStatus {
@@ -1128,8 +1157,9 @@ function Invoke-ClientHealthCheckRun {
             $strScriptStatus = [string](Get-ClientHealthValue -InputObject $objRow -Name 'Status')
             $strStatus = ConvertTo-ClientHealthStatus -ExitCode $intCode -Mode $Mode -ScriptStatus $strScriptStatus -DetectsProblems $Check.DetectsProblems
             $strLog = [string](Get-ClientHealthValue -InputObject $objRow -Name 'LogPath')
+            $objShown = Get-ClientHealthShownText -Status $strStatus -Message ([string](Get-ClientHealthValue -InputObject $objRow -Name 'Message'))
             New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status $strStatus -ExitCode $intCode `
-                -Finding ([string](Get-ClientHealthValue -InputObject $objRow -Name 'Message')) -ScriptStatus $strScriptStatus -LogPath $strLog -Detail $objRow -Local $boolLocal
+                -Finding $objShown.Finding -Reason $objShown.Reason -ScriptStatus $strScriptStatus -LogPath $strLog -Detail $objRow -Local $boolLocal
         }
         return
     }
@@ -1198,8 +1228,9 @@ function Invoke-ClientHealthCheckRun {
         if (($Mode -eq 'Check') -and ($strStatus -eq 'Issue') -and -not $Check.DetectsProblems) {
             $strStatus = 'Available'
         }
+        $objShown = Get-ClientHealthShownText -Status $strStatus -Message ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Message'))
         New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status $strStatus -ExitCode $script:ExitCodeFromStatus[$strStatus] `
-            -Finding ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Message')) -ScriptStatus ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Status')) -Detail $objAnswer -Local $boolLocal
+            -Finding $objShown.Finding -Reason $objShown.Reason -ScriptStatus ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Status')) -Detail $objAnswer -Local $boolLocal
     }
 }
 

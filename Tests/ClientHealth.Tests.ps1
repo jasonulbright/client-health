@@ -327,3 +327,21 @@ Describe 'Reports and exit codes' {
         Test-Path -LiteralPath $arrFile[0] | Should -BeTrue
     }
 }
+
+Describe 'Text that the window can show' {
+    It 'replaces the text of a failed row with fixed text and keeps the reason' {
+        $objShown = & (Get-Module -Name 'ClientHealth') { Get-ClientHealthShownText -Status 'Error' -Message 'Access is denied.' }
+        $objShown.Finding | Should -Be 'The check stopped. The log file has the reason.'
+        $objShown.Reason | Should -Be 'Access is denied.'
+    }
+    It 'keeps the text of a row that did not fail' {
+        $objShown = & (Get-Module -Name 'ClientHealth') { Get-ClientHealthShownText -Status 'Issue' -Message 'The service is stopped.' }
+        $objShown.Finding | Should -Be 'The service is stopped.'
+        $objShown.Reason | Should -Be ''
+    }
+    It 'gives an on-demand row the exit code 0' {
+        $strComputer = 'PC1'
+        $objRow = New-ClientHealthResult -ComputerName $strComputer -CheckId 'X' -CheckName 'X' -Status 'Available' -ExitCode 1 -Finding 'ok'
+        $objRow.ExitCode | Should -Be 0
+    }
+}

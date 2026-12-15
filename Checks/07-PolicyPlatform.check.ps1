@@ -87,7 +87,7 @@
                     }
                 }
             } catch {
-                $listFinding.Add(('Windows Installer did not answer for the product: {0}' -f $_.Exception.Message))
+                $listFinding.Add('Windows Installer did not answer for the product.')
             }
         }
 
@@ -164,7 +164,7 @@
                         $null = Get-CimInstance -Namespace 'root\Microsoft\PolicyPlatform' -ClassName $objClass.CimClassName -ErrorAction Stop | Select-Object -First 1
                     } catch {
                         if ($_.Exception.Message -notmatch 'not supported') {
-                            $listClassError.Add(('{0}: {1}' -f $objClass.CimClassName, $_.Exception.Message))
+                            $listClassError.Add(('{0}: not readable' -f $objClass.CimClassName))
                         }
                     }
                 }
@@ -176,7 +176,7 @@
                     $listFinding.Add(('{0} of {1} classes read in root\Microsoft\PolicyPlatform failed' -f $listClassError.Count, $intSampled))
                 }
             } catch {
-                $listFinding.Add(('the classes of root\Microsoft\PolicyPlatform could not be listed: {0}' -f $_.Exception.Message))
+                $listFinding.Add('the classes of root\Microsoft\PolicyPlatform could not be listed')
                 $boolMofFix = $true
             }
         }
