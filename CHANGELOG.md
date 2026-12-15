@@ -4,6 +4,23 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.15.0002] - 2026-12-15
+
+## Six new checks for the client
+
+### Added
+
+- Check that the services that the client needs exist, are not disabled and run (Client Services). The repair sets the documented start type and starts the service.
+- Check that the administrative shares exist (Admin Share).
+- Check that the client is not stuck in provisioning mode (Provisioning Mode). The repair ends the provisioning mode.
+- Check that the client has a site code and a management point (Site Assignment).
+- Check that the last hardware inventory is not too old (Inventory Age). The repair starts a hardware inventory cycle.
+- Check that the DNS name of the computer resolves to an address that the computer owns (DNS Registration).
+
+### Changed
+
+- Update the shared library copy to the version of the suite.
+
 ## [2026.12.15.0001] - 2026-12-15
 
 ## First release: Client Health with a window
