@@ -45,6 +45,32 @@ function Get-ChSetupArgument {
     return ($listArgument -join ' ')
 }
 
+function Stop-ChClientService {
+    # Stops CcmExec before client setup. Client setup can wait without end for a CcmExec that stops slowly or that
+    # starts again while the installation stops it. The wait has a limit; then the process of the service ends.
+    param([int]$Seconds = 180)
+    if ($null -eq (Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue)) { return }
+    # The service must stay stopped for three looks, because it can start again at once.
+    $intStopped = 0
+    for ($intLook = 0; ($intLook -lt [math]::Ceiling($Seconds / 5)) -and ($intStopped -lt 3); $intLook++) {
+        $objService = Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue
+        if (($null -eq $objService) -or ($objService.Status -eq 'Stopped')) {
+            $intStopped++
+        } else {
+            $intStopped = 0
+            if ($objService.Status -eq 'Running') {
+                Stop-Service -Name 'CcmExec' -Force -NoWait -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
+            }
+        }
+        if ($intStopped -lt 3) { Start-Sleep -Seconds 5 }
+    }
+    if ($intStopped -ge 3) { return }
+    $objProcess = Get-CimInstance -ClassName 'Win32_Service' -Filter "Name='CcmExec'" -ErrorAction SilentlyContinue
+    if (($null -ne $objProcess) -and ($objProcess.ProcessId -gt 0)) {
+        Stop-Process -Id $objProcess.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Install-ChClient {
     # Runs ccmsetup and waits for it to end. Returns an object with Status and Message.
     param([hashtable]$Settings, [switch]$Force)
@@ -75,9 +101,11 @@ function Install-ChClient {
     $dtmStart = Get-Date
     $intBefore = 0
     if (Test-Path -LiteralPath $strLog) { $intBefore = @(Select-String -LiteralPath $strLog -Pattern $strEnd).Count }
+    Stop-ChClientService
     try {
         [void](Start-Process -FilePath $strFile -ArgumentList $strArgument -PassThru -ErrorAction Stop)
     } catch {
+        Start-Service -Name 'CcmExec' -ErrorAction SilentlyContinue
         return [pscustomobject]@{
             Status = 'RepairFailed'
             Message = 'ccmsetup.exe did not start.'
@@ -113,6 +141,8 @@ function Install-ChClient {
         }
     }
     if ($strCode -ne '0') {
+        # Setup did not replace the client. The client that is there must not stay stopped.
+        Start-Service -Name 'CcmExec' -ErrorAction SilentlyContinue
         return [pscustomobject]@{
             Status = 'RepairFailed'
             Message = ('Client setup ended with return code {0}. Read %windir%\ccmsetup\Logs\ccmsetup.log.' -f $strCode)

@@ -18,7 +18,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 
 | Id | Check | Column title | Repair |
 |---|---|---|---|
-| ConfigMgrClient | CcmExec | `Client` | Yes |
+| ConfigMgrClient | ConfigMgr Client | `Client` | Yes |
 | CcmCache | ConfigMgr Client Cache | `Client Cache` | Yes |
 | PolicyPlatform | Microsoft Policy Platform | `MPP` | Yes |
 | SiteAssignment | Site Assignment | `Site` | Yes, for a wrong site code |
@@ -48,12 +48,12 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 
 "Manual" means the tool has no repair. The Fix line of the finding says what to do by hand.
 
-## ConfigMgr client
+## ConfigMgr Client
 
 - Id: `ConfigMgrClient`.
 - Looks for: the SMS Agent Host service (`CcmExec`) is installed, starts automatically and runs, and the class `SMS_Client` in `root\ccm` answers.
 - Reports a problem when: the client is not installed, the service does not start automatically or does not run, or the class does not answer.
-- Repair: sets the start type to Automatic and starts the service. A missing or broken client is installed with `ccmsetup.exe` (with `/forceinstall` for a broken client).
+- Repair: sets the start type to Automatic and starts the service. A missing or broken client is installed with `ccmsetup.exe` (with `/forceinstall` for a broken client). Before `ccmsetup.exe` runs over a client, the repair stops `CcmExec`, and ends its process when it does not stop in 180 seconds. This also applies to the repairs of Client Version and Client Database.
 - Settings: `InstallSource`, `ManagementPoint` and `SiteCode` (from Options or the site), `SetupTimeoutMinutes` (default 45).
 
 For an installation, the tool copies the install source from this computer to `%windir%\Temp\ClientHealthSetup` on the computer, then removes the copy. With a management point, only `ccmsetup.exe` is copied and the computer downloads the other files from the management point.

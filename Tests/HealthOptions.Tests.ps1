@@ -46,6 +46,36 @@ Describe 'Client setup' {
     }
 }
 
+Describe 'Client service stop before setup' {
+    BeforeEach {
+        Mock -CommandName Start-Sleep
+        Mock -CommandName Stop-Process
+        Mock -CommandName Get-CimInstance -MockWith { [pscustomobject]@{ ProcessId = 4242 } }
+        $script:strState = 'Running'
+        Mock -CommandName Get-Service -MockWith { [pscustomobject]@{ Status = $script:strState } }
+    }
+    It 'stops the service and does not end the process' {
+        Mock -CommandName Stop-Service -MockWith { $script:strState = 'Stopped' }
+        Stop-ChClientService
+        Should -Invoke -CommandName Stop-Service -Times 1 -Exactly
+        Should -Invoke -CommandName Stop-Process -Times 0
+    }
+    It 'stops the service again when it starts again' {
+        $script:intStop = 0
+        Mock -CommandName Stop-Service -MockWith { $script:intStop++; $script:strState = 'Stopped' }
+        Mock -CommandName Start-Sleep -MockWith { if ($script:intStop -eq 1) { $script:strState = 'Running' } }
+        Stop-ChClientService
+        Should -Invoke -CommandName Stop-Service -Times 2 -Exactly
+        Should -Invoke -CommandName Stop-Process -Times 0
+    }
+    It 'ends the process when the service does not stop in time' {
+        Mock -CommandName Stop-Service
+        $script:strState = 'StopPending'
+        Stop-ChClientService -Seconds 30
+        Should -Invoke -CommandName Stop-Process -Times 1 -Exactly -ParameterFilter { $Id -eq 4242 }
+    }
+}
+
 Describe 'ConfigMgr client' {
     BeforeAll { $script:objDef = Get-TestCheck -File '05-ConfigMgrClient.check.ps1' }
     It 'reports a missing client and repairs it only with a source' {
