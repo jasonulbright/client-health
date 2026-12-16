@@ -314,6 +314,7 @@ Describe 'Client identity' {
         $objResult.CanRepair | Should -BeFalse
     }
     It 'finds no fault to repair when the client does not answer' {
+        Mock -CommandName Get-Service -MockWith { [pscustomobject]@{ Status = 'Running' } }
         Mock -CommandName Get-Process
         Mock -CommandName Get-CimInstance -MockWith { throw 'Invalid namespace' }
         $objResult = & $script:objDef.Test @{}
@@ -321,6 +322,7 @@ Describe 'Client identity' {
         $objResult.CanRepair | Should -BeFalse
     }
     It 'offers the repair for a missing client ID, not for a missing SMSCFG.ini alone' {
+        Mock -CommandName Get-Service -MockWith { [pscustomobject]@{ Status = 'Running' } }
         Mock -CommandName Get-Process
         Mock -CommandName Test-Path -MockWith { $Path -like 'Cert:*' }
         Mock -CommandName Get-ChildItem -MockWith { 1; 2 }
