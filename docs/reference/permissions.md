@@ -12,7 +12,7 @@ This page lists the rights that each part of the tool needs.
 | Group and OU targets | A domain account that can search Active Directory. |
 | Reports and logs | Write access to the folders in [Files and logs](files-and-logs.md). |
 
-The tool needs no ConfigMgr console, no ConfigMgr role and no connection to a site.
+The tool needs no ConfigMgr console. Without a site, it needs no ConfigMgr role. With an SMS Provider and a site code, the account that runs the tool also needs read access to the site in the SMS Provider, and read access to the Client folder of the site server for a client repair.
 
 ## Local administrator rights
 

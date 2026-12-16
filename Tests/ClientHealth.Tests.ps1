@@ -143,7 +143,7 @@ Describe 'Get-ClientHealthCheck' {
         (Get-ClientHealthCheck -Id 'ClientServices').CanRepair | Should -BeTrue
         (Get-ClientHealthCheck -Id 'AdminShare').CanRepair | Should -BeFalse
         (Get-ClientHealthCheck -Id 'ProvisioningMode').CanRepair | Should -BeTrue
-        (Get-ClientHealthCheck -Id 'SiteAssignment').CanRepair | Should -BeFalse
+        (Get-ClientHealthCheck -Id 'SiteAssignment').CanRepair | Should -BeTrue
         (Get-ClientHealthCheck -Id 'InventoryAge').CanRepair | Should -BeTrue
         (Get-ClientHealthCheck -Id 'DnsRegistration').CanRepair | Should -BeFalse
     }
@@ -301,8 +301,8 @@ Describe 'SiteAssignment check' {
     BeforeAll {
         $script:objSite = Get-ClientHealthCheck -Id 'SiteAssignment'
     }
-    It 'Reports only' {
-        $script:objSite.CanRepair | Should -BeFalse
+    It 'Has a repair for a wrong site code' {
+        $script:objSite.CanRepair | Should -BeTrue
     }
     It 'Gives NotRun with a fixed message when the client is not installed' -Skip:$script:boolHasClient {
         $objRow = Invoke-ClientHealthScan -Check $script:objSite

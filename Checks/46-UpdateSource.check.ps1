@@ -1,0 +1,145 @@
+# Check definition of the ScriptBlock kind: the Windows Update source that policy sets.
+# Source: Microsoft Learn: the ConfigMgr client sets WUServer, WUStatusServer and AU\UseWUServer with local policy, and a domain
+# Group Policy that sets other values makes the software update scan fail ("Manage settings for software updates").
+# The scan source policy needs all four SetPolicyDrivenUpdateSourceFor... values with AU\UseUpdateClassPolicySource
+# ("Integrate Windows Update client policies"). The wanted server is the update source of the client (CCM_UpdateSource).
+$strCommon = @'
+$strRoot = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+
+function Get-ChPolicyValue {
+    param([string]$Key, [string]$Name)
+    $objKey = Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue
+    if (($null -eq $objKey) -or ($null -eq $objKey.PSObject.Properties[$Name])) { return $null }
+    $objKey.PSObject.Properties[$Name].Value
+}
+
+function Get-ChWantedSource {
+    # The software update point of the client when it manages software updates, else the setting UpdateServer.
+    $strWanted = [string]$Settings['UpdateServer']
+    try {
+        $arrConfig = @(Get-CimInstance -Namespace 'root\ccm\Policy\Machine\ActualConfig' -ClassName 'CCM_SoftwareUpdatesClientConfig' -ErrorAction Stop)
+        if (@($arrConfig | Where-Object -FilterScript { $_.Enabled }).Count -gt 0) {
+            $objSource = Get-CimInstance -Namespace 'root\ccm\SoftwareUpdates\WUAHandler' -ClassName 'CCM_UpdateSource' -ErrorAction Stop | Select-Object -First 1
+            if ($null -ne $objSource) { $strWanted = [string]$objSource.ContentLocation }
+        }
+    } catch {
+        $strWanted = [string]$Settings['UpdateServer']
+    }
+    $strWanted.Trim().TrimEnd('/')
+}
+
+function Get-ChMissingClass {
+    # The update classes without a scan source value, when the scan source policy is on.
+    if ((Get-ChPolicyValue -Key "$strRoot\AU" -Name 'UseUpdateClassPolicySource') -ne 1) { return }
+    foreach ($strClass in @('Driver', 'Feature', 'Other', 'Quality')) {
+        if ($null -eq (Get-ChPolicyValue -Key $strRoot -Name ('SetPolicyDrivenUpdateSourceFor{0}Updates' -f $strClass))) { $strClass }
+    }
+}
+'@
+
+$sbTest = @'
+$strWanted = Get-ChWantedSource
+$strServer = ([string](Get-ChPolicyValue -Key $strRoot -Name 'WUServer')).TrimEnd('/')
+$strStatusServer = ([string](Get-ChPolicyValue -Key $strRoot -Name 'WUStatusServer')).TrimEnd('/')
+$listFinding = New-Object -TypeName 'System.Collections.Generic.List[string]'
+if ($strWanted) {
+    if ($strServer -ine $strWanted) { $listFinding.Add(('WUServer is "{0}", not {1}' -f $strServer, $strWanted)) }
+    if ($strStatusServer -ine $strWanted) { $listFinding.Add(('WUStatusServer is "{0}", not {1}' -f $strStatusServer, $strWanted)) }
+    if ((Get-ChPolicyValue -Key "$strRoot\AU" -Name 'UseWUServer') -ne 1) { $listFinding.Add('UseWUServer is not 1') }
+}
+$arrMissing = @(Get-ChMissingClass)
+if ($arrMissing.Count -gt 0) { $listFinding.Add(('the scan source policy is not complete (no value for {0} updates)' -f ($arrMissing -join ', '))) }
+if ($listFinding.Count -gt 0) {
+    return [pscustomobject]@{
+        Status = 'Issue'
+        Message = ('Windows Update source problem: {0}.' -f ($listFinding -join '; '))
+        CanRepair = $true
+        Wanted = $strWanted
+    }
+}
+if (-not $strWanted) {
+    return [pscustomobject]@{
+        Status = 'NotRun'
+        Message = 'The client does not manage software updates and no update server is set, so there is no wanted source.'
+        CanRepair = $false
+        Wanted = ''
+    }
+}
+[pscustomobject]@{
+    Status = 'Healthy'
+    Message = ('Windows Update uses {0}.' -f $strWanted)
+    CanRepair = $false
+    Wanted = $strWanted
+}
+'@
+
+$sbRepair = @'
+$strWanted = Get-ChWantedSource
+if ($Settings.WhatIf) {
+    return [pscustomobject]@{
+        Status = 'Issue'
+        Message = ('What if: set the Windows Update source policy values to "{0}", restart Windows Update and start a scan.' -f $strWanted)
+    }
+}
+try {
+    $arrMissing = @(Get-ChMissingClass)
+    if ($strWanted) {
+        if (-not (Test-Path -LiteralPath "$strRoot\AU")) { [void](New-Item -Path "$strRoot\AU" -Force -ErrorAction Stop) }
+        Set-ItemProperty -LiteralPath $strRoot -Name 'WUServer' -Value $strWanted -Type String -ErrorAction Stop
+        Set-ItemProperty -LiteralPath $strRoot -Name 'WUStatusServer' -Value $strWanted -Type String -ErrorAction Stop
+        Set-ItemProperty -LiteralPath "$strRoot\AU" -Name 'UseWUServer' -Value 1 -Type DWord -ErrorAction Stop
+    }
+    if ($arrMissing.Count -gt 0) {
+        Remove-ItemProperty -LiteralPath "$strRoot\AU" -Name 'UseUpdateClassPolicySource' -ErrorAction Stop
+        foreach ($strClass in @('Driver', 'Feature', 'Other', 'Quality')) {
+            Remove-ItemProperty -LiteralPath $strRoot -Name ('SetPolicyDrivenUpdateSourceFor{0}Updates' -f $strClass) -ErrorAction SilentlyContinue
+        }
+    }
+    Restart-Service -Name 'wuauserv' -Force -ErrorAction Stop
+} catch {
+    return [pscustomobject]@{
+        Status = 'RepairFailed'
+        Message = 'The Windows Update source was not set.'
+        ErrorText = [string]$_.Exception.Message
+    }
+}
+# Scan by update source, so the client writes its local policy again. Then apply Group Policy to see what it sets.
+try {
+    [void](Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName 'TriggerSchedule' -Arguments @{ sScheduleID = '{00000000-0000-0000-0000-000000000113}' } -ErrorAction Stop)
+    Start-Sleep -Seconds 30
+} catch {
+    $null = $_
+}
+$null = & "$env:windir\System32\gpupdate.exe" /target:computer /force
+$strNow = ([string](Get-ChPolicyValue -Key $strRoot -Name 'WUServer')).TrimEnd('/')
+if (($strWanted -and ($strNow -ine $strWanted)) -or (@(Get-ChMissingClass).Count -gt 0)) {
+    return [pscustomobject]@{
+        Status = 'RepairFailed'
+        Message = ('Group Policy set the wrong values again (WUServer is "{0}"). Change the Group Policy that sets them.' -f $strNow)
+    }
+}
+[pscustomobject]@{
+    Status = 'Repaired'
+    Message = 'The Windows Update source is correct after a Group Policy refresh.'
+}
+'@
+
+@{
+    Id = 'UpdateSource'
+    Name = 'Windows Update source'
+    ColumnTitle = 'Update source'
+    Description = 'Finds policy values that send Windows Update to the wrong server.'
+    Kind = 'ScriptBlock'
+    Default = $true
+    DetectsProblems = $true
+    # UpdateServer: the wanted WSUS URL for a computer whose client does not manage software updates.
+    Settings = @{
+        UpdateServer = ''
+    }
+    RepairDescription = 'Set WUServer, WUStatusServer and UseWUServer to the software update point, remove an incomplete scan source policy, restart Windows Update and start a scan.'
+    ManualAction = 'Find the Group Policy that sets the Windows Update values (gpresult /h report.html) and remove them from it.'
+
+    Test = [scriptblock]::Create("param([hashtable]`$Settings)`n$strCommon`n$sbTest")
+
+    Repair = [scriptblock]::Create("param([hashtable]`$Settings)`n$strCommon`n$sbRepair")
+}

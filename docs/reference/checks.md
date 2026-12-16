@@ -1,8 +1,8 @@
 # Checks
 
-This page lists the 21 checks. For each check it says what the check looks for, when it reports a problem, what the repair does, and the settings with their defaults.
+This page lists the 27 checks. For each check it says what the check looks for, when it reports a problem, what the repair does, and the settings with their defaults.
 
-The id is the name that you give to `-Check`, `-RepairCheck` and `-CheckParameter` on the command line. The column title is the heading in the matrix. A setting changes only through `-CheckParameter` on the command line, or when you edit the check file. See [Settings](settings.md).
+The id is the name that you give to `-Check`, `-RepairCheck` and `-CheckParameter` on the command line. The column title is the heading in the matrix. A setting changes through `-CheckParameter` on the command line, or when you edit the check file. The expected values of the client checks also come from Options or from the site. See [Settings](settings.md).
 
 ## Check files
 
@@ -18,38 +18,45 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 
 | Id | Check | Column title | Repair |
 |---|---|---|---|
-| ConfigMgrClient | ConfigMgr Client Service | `Client Service` | Yes |
-| CcmCache | ConfigMgr Client Cache | `Client Cache` | Yes |
+| ConfigMgrClient | ConfigMgr client | `Client` | Yes |
+| CcmCache | ConfigMgr client cache | `Client cache` | Yes |
 | PolicyPlatform | Microsoft Policy Platform | `MPP` | Yes |
-| SiteAssignment | Site Assignment | `Site` | Manual |
-| ProvisioningMode | Provisioning Mode | `Provisioning` | Yes |
-| PendingReboot | Pending Restart | `Pending Restart` | Manual |
-| InventoryAge | Inventory Age | `Inventory` | Yes |
-| ClientServices | Client Services | `Services` | Yes |
-| AdminShare | Administrative Shares | `Admin Share` | Manual |
-| TimeSync | Time Synchronization | `Time Sync` | Yes |
-| SecureChannel | Domain Secure Channel | `Domain Secure Channel` | Yes |
-| DnsRegistration | DNS Registration | `DNS` | Manual |
-| WmiRepository | WMI Repository | `WMI Repo` | Yes |
+| SiteAssignment | Site assignment | `Site` | Yes, for a wrong site code |
+| ProvisioningMode | Provisioning mode | `Provisioning` | Yes |
+| PendingReboot | Pending restart | `Pending restart` | Manual |
+| InventoryAge | Inventory age | `Inventory` | Yes |
+| ClientServices | Client services | `Services` | Yes |
+| AdminShare | Administrative shares | `Admin share` | Manual |
+| ClientVersion | Client version | `Client version` | Yes |
+| ClientDatabase | Client database | `Client database` | Yes |
+| ClientIdentity | Client identity | `Identity` | Yes |
+| TimeSync | Time synchronization | `Time sync` | Yes |
+| SecureChannel | Domain secure channel | `Domain secure channel` | Yes |
+| DnsRegistration | DNS registration | `DNS` | Manual |
+| WmiRepository | WMI repository | `WMI repo` | Yes |
+| BitsJobs | Stuck BITS jobs | `BITS jobs` | Yes |
+| UpdateSource | Windows Update source | `Update source` | Yes |
 | RegistryPol | Group Policy Registry.pol | `Registry.pol` | Yes |
-| ComponentStore | Component Store (DISM and SFC) | `Component Store` | Yes |
-| MsvcRuntime | Visual C++ Runtimes | `MSVC Runtimes` | Manual |
-| UnquotedPath | Unquoted Program Paths (CWE-428) | `Unquoted Paths` | Yes |
-| DiskSpace | Low Disk Space | `Disk Space` | Manual |
-| OrphanedInstaller | Orphaned Windows Installer Files | `Orphaned Installers` | Yes |
-| UserProfile | Stale and Orphaned User Profiles | `Stale Profiles` | Yes |
-| WindowsUpdateReset | Windows Update Components Reset | `Update Reset` | Yes, on demand |
+| ComponentStore | Component store (DISM and SFC) | `Component store` | Yes |
+| MsvcRuntime | Visual C++ runtimes | `MSVC runtimes` | Manual |
+| UnquotedPath | Unquoted program paths (CWE-428) | `Unquoted paths` | Yes |
+| DiskSpace | Low disk space | `Disk space` | Manual |
+| OrphanedInstaller | Orphaned Windows Installer files | `Orphaned installers` | Yes |
+| MissingInstallerFiles | Missing Windows Installer files | `Installer cache` | Yes |
+| UserProfile | Stale and orphaned user profiles | `Stale profiles` | Yes |
+| WindowsUpdateReset | Windows Update components reset | `Update reset` | Yes, on demand |
 
 "Manual" means the tool has no repair. The Fix line of the finding says what to do by hand.
 
-## ConfigMgr Client Service
+## ConfigMgr client
 
 - Id: `ConfigMgrClient`.
-- Looks for: the SMS Agent Host service (`CcmExec`) is installed, starts automatically, and runs.
-- Reports a problem when: the service does not start automatically, or does not run.
-- Not run when: the service is not installed.
-- Repair: sets the start type to Automatic and starts the service.
-- Settings: none.
+- Looks for: the SMS Agent Host service (`CcmExec`) is installed, starts automatically and runs, and the class `SMS_Client` in `root\ccm` answers.
+- Reports a problem when: the client is not installed, the service does not start automatically or does not run, or the class does not answer.
+- Repair: sets the start type to Automatic and starts the service. A missing or broken client is installed with `ccmsetup.exe` (with `/forceinstall` for a broken client).
+- Settings: `InstallSource`, `ManagementPoint` and `SiteCode` (from Options or the site), `SetupTimeoutMinutes` (default 45).
+
+For an installation, the tool copies the install source from this computer to `%windir%\Temp\ClientHealthSetup` on the computer, then removes the copy. With a management point, only `ccmsetup.exe` is copied and the computer downloads the other files from the management point.
 
 ## ConfigMgr Client Cache
 
@@ -71,9 +78,9 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 
 - Id: `SiteAssignment`.
 - Looks for: the assigned site code and the current management point of the client.
-- Reports a problem when: the client has no assigned site code, has no current management point, or the assigned site differs from the site of the `SMS_Authority` class.
-- Repair: none. The Fix line names the logs and the steps to check, for example `LocationServices.log`, `ClientIDManagerStartup.log`, the boundary group and `SetAssignedSite`.
-- Settings: none.
+- Reports a problem when: the client has no assigned site code, has no current management point, is assigned to another site than the wanted site code, or the assigned site differs from the site of the `SMS_Authority` class.
+- Repair: for a wrong site code only: assigns the client with the `SetAssignedSite` method and restarts `CcmExec`. For the other findings, the Fix line names the logs and the steps to check.
+- Settings: `SiteCode` (from Options or `-SiteCode`).
 
 ## Provisioning Mode
 
@@ -115,7 +122,32 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: none. The Fix line names the registry values, the Group Policy setting, a restart, `net share`, and a malware scan. See [External references](../external-references.md).
 - Settings: `Shares` (default `ADMIN$,SYSTEMDRIVE`).
 
-## Time Synchronization
+## Client version
+
+- Id: `ClientVersion`.
+- Looks for: the version of the client.
+- Reports a problem when: the version is older than the wanted version.
+- Not run when: the client does not answer, or no wanted version is known.
+- Repair: upgrades the client with `ccmsetup.exe`.
+- Settings: `ClientVersion`, `InstallSource`, `ManagementPoint`, `SiteCode` (from Options or the site), `SetupTimeoutMinutes` (default 45).
+
+## Client database
+
+- Id: `ClientDatabase`.
+- Looks for: the database files of the client (`.sdf`), SQL CE errors in `CcmSqlCE.log`, and the database check in `CcmEvalReport.xml`.
+- Reports a problem when: a database file is missing or empty, the log has errors, or the database check did not pass.
+- Repair: installs the client again with `ccmsetup.exe /forceinstall`.
+- Settings: `ErrorDays` (default 7), and the settings of the installation.
+
+## Client identity
+
+- Id: `ClientIdentity`.
+- Looks for: the client ID, `SMSCFG.ini` and the certificates of the SMS store. With an SMS Provider and a site code, also the records of the site.
+- Reports a problem when: the computer has no client ID or SMS certificates, or the site has the client ID for another computer, more than one record, or an obsolete record.
+- Repair: stops `CcmExec`, deletes `SMSCFG.ini` and the certificates of the SMS store, and starts `CcmExec`. The client gets a new identity. The site can keep the old record.
+- Settings: `SmsProvider`, `SiteCode`.
+
+## Time synchronization
 
 - Id: `TimeSync`. Script: `Repair-TimeSync.ps1`. The check runs the script in report-only mode.
 - Looks for: the time source, the offset against a reference, and the Group Policy settings of the Windows Time service.
@@ -164,7 +196,24 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: `DISM /RestoreHealth`, then `sfc /scannow`. Give a repair source with `-CheckParameter`. A restart can be needed (exit code 3010). See [External references](../external-references.md).
 - Settings: the source, through `-CheckParameter`.
 
-## Visual C++ Runtimes
+## Stuck BITS jobs
+
+- Id: `BitsJobs`.
+- Looks for: BITS jobs of all accounts in the Error or TransientError state.
+- Reports a problem when: such a job did not change for `MinAgeHours` hours.
+- Repair: cancels these jobs.
+- Settings: `MinAgeHours` (default 24).
+
+## Windows Update source
+
+- Id: `UpdateSource`.
+- Looks for: the policy values `WUServer`, `WUStatusServer`, `UseWUServer` and the scan source values.
+- Reports a problem when: the values differ from the software update point of the client, or the scan source policy is not complete.
+- Not run when: the client does not manage software updates and `UpdateServer` is empty.
+- Repair: sets the values, restarts Windows Update, starts a scan and refreshes Group Policy. When a Group Policy sets the wrong values again, the result is Repair failed. Change that Group Policy.
+- Settings: `UpdateServer`.
+
+## Visual C++ runtimes
 
 - Id: `MsvcRuntime`.
 - Looks for: the Microsoft Visual C++ runtimes. The check finds several versions of one major version, a version in Programs and Features that differs from the version of the MSI, a broken MSI registration, a missing cached package, and a runtime DLL that is missing or different.
@@ -197,7 +246,15 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: moves the orphans to `C:\WindowsRepair\InstallerOrphans` with a CSV manifest. It deletes nothing. It does not move files while an installation runs.
 - Settings: `MinimumAgeDays` (default 7, in the script). A file that changed in the last days is not an orphan.
 
-## Stale and Orphaned User Profiles
+## Missing Windows Installer files
+
+- Id: `MissingInstallerFiles`.
+- Looks for: products and .msp packages whose cached file in `%windir%\Installer` is missing.
+- Reports a problem when: a cached package is missing.
+- Repair: finds an `.msi` with the same product code and version in the recorded install source, the client cache or `PackageSource`, and reinstalls the product with `REINSTALL=ALL REINSTALLMODE=vomus`. A missing .msp file is not repaired.
+- Settings: `PackageSource`, folders on the computer (default none).
+
+## Stale and orphaned user profiles
 
 - Id: `UserProfile`. Script: `Invoke-UserProfileCleanupRemote.ps1`.
 - Looks for: user profiles with no use for `Days` days, and profile folders that no account owns.

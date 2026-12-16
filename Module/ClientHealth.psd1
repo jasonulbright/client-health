@@ -14,6 +14,7 @@
         'Invoke-ClientHealthScan'
         'Invoke-ClientHealthRepair'
         'Invoke-ClientHealthCheckRun'
+        'Get-ClientHealthSiteValue'
         'New-ClientHealthResult'
         'Export-ClientHealthReport'
         'ConvertTo-ClientHealthMatrix'

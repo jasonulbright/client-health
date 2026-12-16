@@ -1,14 +1,14 @@
 # Options dialog
 
-The Options dialog sets the optional site code and the SMS Provider, and shows the version of the tool.
+The Options dialog sets the optional site values and the expected client values, and shows the version of the tool.
 
 ## What it does
 
-The Connection page holds two optional values. The tool shows them in the footer of the window. The About page shows the version, the author and the license.
+The Connection page holds four optional values. The tool shows the site code and the SMS Provider in the footer of the window. The About page shows the version, the author and the license.
 
 ## When to use it
 
-Use it to record the site and the SMS Provider that you work with. The tool does not need them to check computers.
+Use it to give the client checks their expected values. Without these values, the tool still checks the computers, but the client version check returns Not run.
 
 ## Requirements
 
@@ -21,7 +21,8 @@ None.
 1. Select **Options** in the sidebar.
 2. On the **Connection** page, enter the SMS Provider as a computer name or a fully qualified domain name, for example `cm01.contoso.com`.
 3. Enter the site code, three letters or digits, for example `ABC`.
-4. Select **OK**. The footer shows the site code and the SMS Provider. Select the footer to open the dialog again.
+4. Optional: enter **Client install source** and **Client version**. Leave them empty to use the values of the site.
+5. Select **OK**. The footer shows the site code and the SMS Provider. Select the footer to open the dialog again.
 
 ![The Connection page of the Options dialog](../images/options-connection.png)
 
@@ -44,15 +45,17 @@ Select **About** in the list of pages.
 | Field | Rule | Default |
 |---|---|---|
 | SMS Provider (FQDN) | A computer name or a fully qualified domain name. Optional. | Empty |
-| Site Code | Three letters or digits. Optional. | Empty |
+| Site code | Three letters or digits. Optional. | Empty |
+| Client install source | A folder that has `ccmsetup.exe`. Optional. | Empty: the Client folder of the site server |
+| Client version | Four numbers with dots. Optional. | Empty: the client version of the site |
 
 When you choose a site in the AppPackager Suite Launcher, the site code is read only. Change the site in the launcher, then restart the tool.
 
-The tool connects to the computers with the Windows account that runs it, or with the alternate credential. It stores no password. It does not look up a site. The account needs local administrator rights on each computer that it checks. Only a repair makes changes.
+The tool connects to the computers with the Windows account that runs it, or with the alternate credential. It stores no password. With an SMS Provider and a site code, it reads the management point, the install source and the client version from the site. The account needs local administrator rights on each computer that it checks. Only a repair makes changes.
 
 ## Limits
 
-- The site code and the SMS Provider do not change what the checks do. The checks run on the computers, not on the site.
+- The site code changes the result of the **Site assignment** check: a client that is assigned to another site is a finding.
 - The footer shows the values only. The tool does not test them.
 
 ## Troubleshooting
@@ -60,6 +63,7 @@ The tool connects to the computers with the Windows account that runs it, or wit
 | Message | Cause | Fix |
 |---|---|---|
 | The site code has three letters or digits. | The site code has another length or other characters. | Enter three letters or digits. |
+| The client version has four numbers, for example 5.00.9999.1000. | The entry is not a version. | Enter four numbers, or clear the field. |
 | The SMS Provider is a computer name or a fully qualified domain name. | The entry has characters that a name cannot have. | Enter a name, for example `cm01.contoso.com`. |
 
 ## Links

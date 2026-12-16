@@ -4,6 +4,13 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Install a missing or broken ConfigMgr client with ccmsetup.exe.
+- Add the checks Client version, Client database, Client identity, Stuck BITS jobs, Windows Update source and Missing Windows Installer files, each with a repair.
+- Repair a wrong site code.
+- Get the expected client version, management point and install source from the site. Add the Options fields Client install source and Client version, and the command line parameters -SmsProvider, -SiteCode, -InstallSource, -ManagementPoint and -ClientVersion.
+
 ### Fixed
 
 - Write every check name and column title in Title Case.

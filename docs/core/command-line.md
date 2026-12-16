@@ -76,6 +76,8 @@ With no target, the script checks the computer that runs it, with no WinRM. The 
 | `-IncludeOnDemand` | Also runs the on-demand checks. |
 | `-ListChecks` | Lists the checks and stops. |
 | `-CheckParameter` | A hashtable, keyed by check id, with settings for a check. |
+| `-SmsProvider`, `-SiteCode` | The SMS Provider and the site code. The client checks then read the client version, the management point and the install source from the site. `-SiteCode` is also the wanted site of the clients. |
+| `-InstallSource`, `-ManagementPoint`, `-ClientVersion` | Expected values that replace the values of the site. |
 | `-ThrottleLimit` | Computers at the same time, 1 to 256. The default is 32. |
 | `-Repair`, `-RepairCheck` | Repair the rows that have an automatic repair, or only the checks that `-RepairCheck` names. A row of an on-demand check needs its exact id in `-RepairCheck`. |
 | `-Grid` | Choose the rows to repair in Out-GridView. |
