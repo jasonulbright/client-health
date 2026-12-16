@@ -6,8 +6,8 @@ $strSetup = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '
 
 @{
     Id = 'ClientDatabase'
-    Name = 'Client database'
-    ColumnTitle = 'Client database'
+    Name = 'Client Database'
+    ColumnTitle = 'Client Database'
     Description = 'Finds a damaged local database of the ConfigMgr client: missing .sdf files, SQL CE errors in CcmSqlCE.log, and the database check of ccmeval.'
     Kind = 'ScriptBlock'
     Default = $true

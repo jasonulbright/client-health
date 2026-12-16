@@ -60,7 +60,7 @@ Install-ChClient -Settings $Settings -Force
 
 @{
     Id = 'ConfigMgrClient'
-    Name = 'ConfigMgr client'
+    Name = 'ConfigMgr Client'
     ColumnTitle = 'Client'
     Description = 'Checks that the ConfigMgr client is installed, answers in root\ccm, and that its service (CcmExec) starts automatically and runs.'
     Kind = 'ScriptBlock'

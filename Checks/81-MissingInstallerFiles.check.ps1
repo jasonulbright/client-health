@@ -156,8 +156,8 @@ if ($arrAfter.Count -gt 0) { $strStatus = 'RepairFailed' }
 
 @{
     Id = 'MissingInstallerFiles'
-    Name = 'Missing Windows Installer files'
-    ColumnTitle = 'Installer cache'
+    Name = 'Missing Windows Installer Files'
+    ColumnTitle = 'Installer Cache'
     Description = 'Finds installed products and .msp packages whose cached file in %windir%\Installer is missing.'
     Kind = 'ScriptBlock'
     Default = $true

@@ -4,7 +4,7 @@
 # clients to Windows computers", prepare the client computer for imaging). The site side: SMS_R_System (SMSUniqueIdentifier).
 @{
     Id = 'ClientIdentity'
-    Name = 'Client identity'
+    Name = 'Client Identity'
     ColumnTitle = 'Identity'
     Description = 'Finds a bad or duplicate client identity: no client ID or SMS certificates on the computer, or a client ID that the site has for another computer or in more than one record.'
     Kind = 'ScriptBlock'

@@ -534,7 +534,7 @@ function New-ActionRecord {
     if (-not $Account) { $Account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name }
     return [pscustomobject]@{
         StartedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); ActionId = $ActionId; Account = $Account; ComputerName = $Computer
-        Action = $Action; Mode = $(if ($DryRun) { 'Dry run' } else { 'Run' }); Outcome = $Outcome; Summary = $Summary
+        Action = $Action; Mode = $(if ($DryRun) { 'Dry Run' } else { 'Run' }); Outcome = $Outcome; Summary = $Summary
         Steps = @($Step); Detail = @($Detail)
     }
 }
@@ -570,7 +570,7 @@ function Get-RepairSummary {
     if (-not $DryRun) { $arrNotDone += 'Issue' }
     $arrBad = @($arrRow | Where-Object { $arrNotDone -contains [string]$_.Status })
     $intComputer = @($arrRow | Select-Object -ExpandProperty 'ComputerName' -Unique).Count
-    $strVerb = $(if ($DryRun) { 'Dry run' } else { 'Repair' })
+    $strVerb = $(if ($DryRun) { 'Dry Run' } else { 'Repair' })
     $strSummary = '{0} of {1} ended. {2}, {3} not done.' -f $strVerb, (Get-ClientHealthCountText -Count $intComputer -Noun 'computer'), (Get-ClientHealthCountText -Count $arrRow.Count -Noun 'result'), $arrBad.Count
     $arrStep = @($arrRow | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, (Get-CellText -Status ([string]$_.Status)) })
     $arrDetail = @($arrBad | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, $_.Finding })
@@ -1085,7 +1085,7 @@ function Invoke-Repair {
     $intThrottle = Get-ThrottleValue -Text ([string]$txtThrottle.Text)
     $script:WorkKind = 'Repair'
     $objCredential = $(if ([bool]$chkAltCred.IsChecked) { $script:Credential } else { $null })
-    Start-BackgroundWork -Title $(if ($boolDry) { 'Dry run' } else { 'Repairing' }) -Step 'Starting.' -Work $script:WorkScript `
+    Start-BackgroundWork -Title $(if ($boolDry) { 'Dry Run' } else { 'Repairing' }) -Step 'Starting.' -Work $script:WorkScript `
         -Arguments @{ Kind = 'Repair'; Site = (Get-ChSiteArgument); Rows = $arrRow; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
         -OnDone {
             param($State)
@@ -1347,13 +1347,13 @@ function Show-OptionsDialog {
                          Controls:TextBoxHelper.Watermark="For example sms01.example.com" AutomationProperties.Name="SMS Provider" ToolTip="Enter the fully qualified domain name of the SMS Provider computer. This is optional."/>
                 <TextBlock Text="Site Code" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtSiteCode" FontSize="12" Padding="6,4,6,4"
-                         Controls:TextBoxHelper.Watermark="For example XYZ. Optional." Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Site code" ToolTip="Enter the three-character site code of the site. This is optional."/>
-                <TextBlock Text="Client install source" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
+                         Controls:TextBoxHelper.Watermark="For example XYZ. Optional." Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Site Code" ToolTip="Enter the three-character site code of the site. This is optional."/>
+                <TextBlock Text="Client Install Source" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtInstallSource" FontSize="12" Padding="6,4,6,4"
-                         Controls:TextBoxHelper.Watermark="Empty: the Client folder of the site" AutomationProperties.Name="Client install source" ToolTip="Enter the folder that has ccmsetup.exe. Leave it empty to use the Client folder of the site server."/>
-                <TextBlock Text="Client version" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
+                         Controls:TextBoxHelper.Watermark="Empty: the Client folder of the site" AutomationProperties.Name="Client Install Source" ToolTip="Enter the folder that has ccmsetup.exe. Leave it empty to use the Client folder of the site server."/>
+                <TextBlock Text="Client Version" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtClientVersion" FontSize="12" Padding="6,4,6,4"
-                         Controls:TextBoxHelper.Watermark="Empty: the version of the site" Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Client version" ToolTip="Enter the client version that the computers must have. Leave it empty to use the client version of the site."/>
+                         Controls:TextBoxHelper.Watermark="Empty: the version of the site" Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Client Version" ToolTip="Enter the client version that the computers must have. Leave it empty to use the client version of the site."/>
                 <TextBlock Text="Client Health connects to the computers with the Windows account that runs it, or with the alternate credential that you set in the Computers panel. It stores no password. With the SMS Provider and the site code, the client checks read the client version, the management point and the install source from the site. The footer of the suite shows the site. The account needs local administrator rights on each computer (WinRM). Only a repair makes changes."
                            FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"
                            Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>

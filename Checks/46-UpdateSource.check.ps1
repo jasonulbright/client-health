@@ -126,8 +126,8 @@ if (($strWanted -and ($strNow -ine $strWanted)) -or (@(Get-ChMissingClass).Count
 
 @{
     Id = 'UpdateSource'
-    Name = 'Windows Update source'
-    ColumnTitle = 'Update source'
+    Name = 'Windows Update Source'
+    ColumnTitle = 'Update Source'
     Description = 'Finds policy values that send Windows Update to the wrong server.'
     Kind = 'ScriptBlock'
     Default = $true

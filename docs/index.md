@@ -1,6 +1,6 @@
 # Client Health documentation
 
-Client Health checks the ConfigMgr client, and the Windows parts that it needs, on one computer or on many computers. It has 27 checks. A scan runs 26 of them by default. It works over WinRM and shows the result as a matrix: one row for each computer and one column for each check. The scan only reads. A repair changes a computer only when **Enable actions** is on, after a confirmation. This page links every page of the documentation.
+Client Health checks the ConfigMgr client, and the Windows parts that it needs, on one computer or on many computers. It has 27 checks. A scan runs 26 of them by default. It works over WinRM and shows the result as a matrix: one row for each computer and one column for each check. The scan only reads. A repair changes a computer only when **Enable Actions** is on, after a confirmation. This page links every page of the documentation.
 
 ## Start
 

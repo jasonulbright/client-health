@@ -18,33 +18,33 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 
 | Id | Check | Column title | Repair |
 |---|---|---|---|
-| ConfigMgrClient | ConfigMgr client | `Client` | Yes |
-| CcmCache | ConfigMgr client cache | `Client cache` | Yes |
+| ConfigMgrClient | CcmExec | `Client` | Yes |
+| CcmCache | ConfigMgr Client Cache | `Client Cache` | Yes |
 | PolicyPlatform | Microsoft Policy Platform | `MPP` | Yes |
-| SiteAssignment | Site assignment | `Site` | Yes, for a wrong site code |
-| ProvisioningMode | Provisioning mode | `Provisioning` | Yes |
-| PendingReboot | Pending restart | `Pending restart` | Manual |
-| InventoryAge | Inventory age | `Inventory` | Yes |
-| ClientServices | Client services | `Services` | Yes |
-| AdminShare | Administrative shares | `Admin share` | Manual |
-| ClientVersion | Client version | `Client version` | Yes |
-| ClientDatabase | Client database | `Client database` | Yes |
-| ClientIdentity | Client identity | `Identity` | Yes |
-| TimeSync | Time synchronization | `Time sync` | Yes |
-| SecureChannel | Domain secure channel | `Domain secure channel` | Yes |
-| DnsRegistration | DNS registration | `DNS` | Manual |
-| WmiRepository | WMI repository | `WMI repo` | Yes |
-| BitsJobs | Stuck BITS jobs | `BITS jobs` | Yes |
-| UpdateSource | Windows Update source | `Update source` | Yes |
+| SiteAssignment | Site Assignment | `Site` | Yes, for a wrong site code |
+| ProvisioningMode | Provisioning Mode | `Provisioning` | Yes |
+| PendingReboot | Pending Restart | `Pending Restart` | Manual |
+| InventoryAge | Inventory Age | `Inventory` | Yes |
+| ClientServices | Client Services | `Services` | Yes |
+| AdminShare | Administrative Shares | `Admin Share` | Manual |
+| ClientVersion | Client Version | `Client Version` | Yes |
+| ClientDatabase | Client Database | `Client Database` | Yes |
+| ClientIdentity | Client Identity | `Identity` | Yes |
+| TimeSync | Time Synchronization | `Time Sync` | Yes |
+| SecureChannel | Domain Secure Channel | `Domain Secure Channel` | Yes |
+| DnsRegistration | DNS Registration | `DNS` | Manual |
+| WmiRepository | WMI Repository | `WMI Repo` | Yes |
+| BitsJobs | Stuck BITS Jobs | `BITS Jobs` | Yes |
+| UpdateSource | Windows Update Source | `Update Source` | Yes |
 | RegistryPol | Group Policy Registry.pol | `Registry.pol` | Yes |
-| ComponentStore | Component store (DISM and SFC) | `Component store` | Yes |
-| MsvcRuntime | Visual C++ runtimes | `MSVC runtimes` | Manual |
-| UnquotedPath | Unquoted program paths (CWE-428) | `Unquoted paths` | Yes |
-| DiskSpace | Low disk space | `Disk space` | Manual |
-| OrphanedInstaller | Orphaned Windows Installer files | `Orphaned installers` | Yes |
-| MissingInstallerFiles | Missing Windows Installer files | `Installer cache` | Yes |
-| UserProfile | Stale and orphaned user profiles | `Stale profiles` | Yes |
-| WindowsUpdateReset | Windows Update components reset | `Update reset` | Yes, on demand |
+| ComponentStore | Component Store (DISM and SFC) | `Component Store` | Yes |
+| MsvcRuntime | Visual C++ Runtimes | `MSVC Runtimes` | Manual |
+| UnquotedPath | Unquoted Program Paths (CWE-428) | `Unquoted Paths` | Yes |
+| DiskSpace | Low Disk Space | `Disk Space` | Manual |
+| OrphanedInstaller | Orphaned Windows Installer Files | `Orphaned Installers` | Yes |
+| MissingInstallerFiles | Missing Windows Installer Files | `Installer Cache` | Yes |
+| UserProfile | Stale and Orphaned User Profiles | `Stale Profiles` | Yes |
+| WindowsUpdateReset | Windows Update Components Reset | `Update Reset` | Yes, on demand |
 
 "Manual" means the tool has no repair. The Fix line of the finding says what to do by hand.
 
@@ -122,7 +122,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: none. The Fix line names the registry values, the Group Policy setting, a restart, `net share`, and a malware scan. See [External references](../external-references.md).
 - Settings: `Shares` (default `ADMIN$,SYSTEMDRIVE`).
 
-## Client version
+## Client Version
 
 - Id: `ClientVersion`.
 - Looks for: the version of the client.
@@ -131,7 +131,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: upgrades the client with `ccmsetup.exe`.
 - Settings: `ClientVersion`, `InstallSource`, `ManagementPoint`, `SiteCode` (from Options or the site), `SetupTimeoutMinutes` (default 45).
 
-## Client database
+## Client Database
 
 - Id: `ClientDatabase`.
 - Looks for: the database files of the client (`.sdf`), SQL CE errors in `CcmSqlCE.log`, and the database check in `CcmEvalReport.xml`.
@@ -139,7 +139,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: installs the client again with `ccmsetup.exe /forceinstall`.
 - Settings: `ErrorDays` (default 7), and the settings of the installation.
 
-## Client identity
+## Client Identity
 
 - Id: `ClientIdentity`.
 - Looks for: the client ID, `SMSCFG.ini` and the certificates of the SMS store. With an SMS Provider and a site code, also the records of the site.
@@ -147,7 +147,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: stops `CcmExec`, deletes `SMSCFG.ini` and the certificates of the SMS store, and starts `CcmExec`. The client gets a new identity. The site can keep the old record.
 - Settings: `SmsProvider`, `SiteCode`.
 
-## Time synchronization
+## Time Synchronization
 
 - Id: `TimeSync`. Script: `Repair-TimeSync.ps1`. The check runs the script in report-only mode.
 - Looks for: the time source, the offset against a reference, and the Group Policy settings of the Windows Time service.
@@ -196,7 +196,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: `DISM /RestoreHealth`, then `sfc /scannow`. Give a repair source with `-CheckParameter`. A restart can be needed (exit code 3010). See [External references](../external-references.md).
 - Settings: the source, through `-CheckParameter`.
 
-## Stuck BITS jobs
+## Stuck BITS Jobs
 
 - Id: `BitsJobs`.
 - Looks for: BITS jobs of all accounts in the Error or TransientError state.
@@ -204,7 +204,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: cancels these jobs.
 - Settings: `MinAgeHours` (default 24).
 
-## Windows Update source
+## Windows Update Source
 
 - Id: `UpdateSource`.
 - Looks for: the policy values `WUServer`, `WUStatusServer`, `UseWUServer` and the scan source values.
@@ -213,7 +213,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: sets the values, restarts Windows Update, starts a scan and refreshes Group Policy. When a Group Policy sets the wrong values again, the result is Repair failed. Change that Group Policy.
 - Settings: `UpdateServer`.
 
-## Visual C++ runtimes
+## Visual C++ Runtimes
 
 - Id: `MsvcRuntime`.
 - Looks for: the Microsoft Visual C++ runtimes. The check finds several versions of one major version, a version in Programs and Features that differs from the version of the MSI, a broken MSI registration, a missing cached package, and a runtime DLL that is missing or different.
@@ -246,7 +246,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: moves the orphans to `C:\WindowsRepair\InstallerOrphans` with a CSV manifest. It deletes nothing. It does not move files while an installation runs.
 - Settings: `MinimumAgeDays` (default 7, in the script). A file that changed in the last days is not an orphan.
 
-## Missing Windows Installer files
+## Missing Windows Installer Files
 
 - Id: `MissingInstallerFiles`.
 - Looks for: products and .msp packages whose cached file in `%windir%\Installer` is missing.
@@ -254,7 +254,7 @@ For an installation, the tool copies the install source from this computer to `%
 - Repair: finds an `.msi` with the same product code and version in the recorded install source, the client cache or `PackageSource`, and reinstalls the product with `REINSTALL=ALL REINSTALLMODE=vomus`. A missing .msp file is not repaired.
 - Settings: `PackageSource`, folders on the computer (default none).
 
-## Stale and orphaned user profiles
+## Stale and Orphaned User Profiles
 
 - Id: `UserProfile`. Script: `Invoke-UserProfileCleanupRemote.ps1`.
 - Looks for: user profiles with no use for `Days` days, and profile folders that no account owns.

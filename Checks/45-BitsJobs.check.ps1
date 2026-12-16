@@ -6,8 +6,8 @@
 # Administrator Accounts").
 @{
     Id = 'BitsJobs'
-    Name = 'Stuck BITS jobs'
-    ColumnTitle = 'BITS jobs'
+    Name = 'Stuck BITS Jobs'
+    ColumnTitle = 'BITS Jobs'
     Description = 'Finds BITS transfer jobs in the Error or TransientError state that did not change for a long time.'
     Kind = 'ScriptBlock'
     Default = $true

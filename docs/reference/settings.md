@@ -11,8 +11,8 @@ This page lists every setting with its default and where the tool stores it.
 | Domain Controller (`Server`) | Empty | Computers view | At each scan |
 | Site code (`SiteCode`) | Empty | Options dialog | When you select OK |
 | SMS Provider (`SMSProvider`) | Empty | Options dialog | When you select OK |
-| Client install source (`InstallSource`) | Empty | Options dialog | When you select OK |
-| Client version (`ClientVersion`) | Empty | Options dialog | When you select OK |
+| Client Install Source (`InstallSource`) | Empty | Options dialog | When you select OK |
+| Client Version (`ClientVersion`) | Empty | Options dialog | When you select OK |
 | Enable Actions | Off | Sidebar switch | Never. It is off at each start. |
 | Active view | Computers | Sidebar | When you close the tool |
 

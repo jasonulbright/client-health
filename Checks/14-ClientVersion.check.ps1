@@ -18,8 +18,8 @@ $objResult
 
 @{
     Id = 'ClientVersion'
-    Name = 'Client version'
-    ColumnTitle = 'Client version'
+    Name = 'Client Version'
+    ColumnTitle = 'Client Version'
     Description = 'Compares the version of the ConfigMgr client with the client version of the site.'
     Kind = 'ScriptBlock'
     Default = $true
