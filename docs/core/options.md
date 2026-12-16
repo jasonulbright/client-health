@@ -4,7 +4,7 @@ The Options dialog sets the optional site values and the expected client values,
 
 ## What it does
 
-The Connection page holds four optional values. The tool shows the site code and the SMS Provider in the footer of the window. The About page shows the version, the author and the license.
+The Connection page holds five optional values: the SMS Provider, the site code, the client install source, the client version and the wanted client site. The tool shows the site code and the SMS Provider in the footer of the window. The About page shows the version, the author and the license.
 
 ## When to use it
 
@@ -56,7 +56,7 @@ The tool connects to the computers with the Windows account that runs it, or wit
 
 ## Limits
 
-- The site code changes the result of the **Site assignment** check: a client that is assigned to another site is a finding.
+- **Wanted Client Site** changes the result of the **Site Assignment** check: a client that is assigned to another site is a finding. The **Site Code** does not change the assignment of a client.
 - The footer shows the values only. The tool does not test them.
 
 ## Troubleshooting
@@ -65,6 +65,7 @@ The tool connects to the computers with the Windows account that runs it, or wit
 |---|---|---|
 | The site code has three letters or digits. | The site code has another length or other characters. | Enter three letters or digits. |
 | The client version has four numbers, for example 5.00.9999.1000. | The entry is not a version. | Enter four numbers, or clear the field. |
+| The wanted client site has three letters or digits. | The entry has another length or other characters. | Enter three letters or digits, or clear the field. |
 | The SMS Provider is a computer name or a fully qualified domain name. | The entry has characters that a name cannot have. | Enter a name, for example `cm01.contoso.com`. |
 
 ## Links

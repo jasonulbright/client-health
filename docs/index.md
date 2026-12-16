@@ -13,7 +13,7 @@ Client Health checks the ConfigMgr client, and the Windows parts that it needs, 
 - [Checks](core/checks.md): choose the checks, set the number of computers at the same time, reload the check files.
 - [Repair](core/repair.md): Enable Actions, the dry run, the confirmation, the result notice and the action log.
 - [Export](core/export.md): Export Report, with the CSV files and the HTML report.
-- [Options dialog](core/options.md): the SMS Provider, the site code and About.
+- [Options dialog](core/options.md): the site connection, the expected client values and About.
 - [Command line](core/command-line.md): `Invoke-ClientHealth.ps1`, its parameters, its exit codes and the SYSTEM use.
 
 ## Reference

@@ -22,6 +22,7 @@ All notable changes to Client Health are documented in this file.
 - Name the check "Orphaned Windows Installer files" correctly in the Low disk space text.
 - Show one label before a manual fix.
 - Make the confirmation window wider, so that the command sfc /scannow does not break across lines.
+- Update the guide images, and describe the Options fields and their messages correctly.
 
 ## [2026.12.15.0003] - 2026-12-15
 

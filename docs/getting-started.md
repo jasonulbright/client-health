@@ -60,7 +60,7 @@ The matrix has one row for each computer. The **Result** column shows the worst 
 
 ### Set the connection (optional)
 
-Select **Options** in the sidebar to enter a site code and an SMS Provider. Both are optional. The tool shows them in the footer. See [Options dialog](core/options.md).
+Select **Options** in the sidebar to enter a site code, an SMS Provider and the expected client values. All are optional. The tool shows the site code and the SMS Provider in the footer. See [Options dialog](core/options.md).
 
 ## Options and settings of this page
 
