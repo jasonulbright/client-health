@@ -46,7 +46,7 @@ Select **About** in the list of pages.
 | SMS Provider (FQDN) | A computer name or a fully qualified domain name. Optional. | Empty |
 | Site code | Three letters or digits. Optional. | Empty |
 
-When you choose a site in the AppPackager Suite launcher, the site code is read only. Change the site in the launcher, then restart the tool.
+When you choose a site in the AppPackager Suite Launcher, the site code is read only. Change the site in the launcher, then restart the tool.
 
 The tool connects to the computers with the Windows account that runs it, or with the alternate credential. It stores no password. It does not look up a site. The account needs local administrator rights on each computer that it checks. Only a repair makes changes.
 

@@ -215,7 +215,7 @@
                 CanRepair = $false
             }
         }
-        $strSummary = ('{0} Visual C++ entries. {1}.' -f $listEntry.Count, ($listSummary -join '; '))
+        $strSummary = ('{0} Visual C++ {2}. {1}.' -f $listEntry.Count, ($listSummary -join '; '), $(if ($listEntry.Count -eq 1) { 'entry' } else { 'entries' }))
         $strStatus = 'Healthy'
         $strMessage = $strSummary
         if ($listFinding.Count -gt 0) {

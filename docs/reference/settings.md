@@ -14,7 +14,7 @@ This page lists every setting with its default and where the tool stores it.
 | Enable actions | Off | Sidebar switch | Never. It is off at each start. |
 | Active view | Computers | Sidebar | When you close the tool |
 
-The window stores the first five settings in `ClientHealth.prefs.json` and the active view in `ClientHealth.windowstate.json`. With a site chosen in the AppPackager Suite launcher, the site code and the SMS Provider go to the settings of that site. Without a site, the environment variables `SUITE_CM_SITECODE` and `SUITE_CM_PROVIDER` fill an empty site code or SMS Provider.
+The window stores the first five settings in `ClientHealth.prefs.json` and the active view in `ClientHealth.windowstate.json`. With a site chosen in the AppPackager Suite Launcher, the site code and the SMS Provider go to the settings of that site. Without a site, the environment variables `SUITE_CM_SITECODE` and `SUITE_CM_PROVIDER` fill an empty site code or SMS Provider.
 
 ## Check settings
 

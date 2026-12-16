@@ -92,7 +92,7 @@
             $strProblem = ''
             if ($objService.StartMode -eq 'Disabled') {
                 $strProblem = 'Disabled'
-                $listFinding.Add(('{0} is Disabled' -f $objWanted.Name))
+                $listFinding.Add(('{0} is disabled' -f $objWanted.Name))
             } elseif ($objWanted.RequireAutomatic -and ($objService.StartMode -ne 'Auto')) {
                 $strProblem = 'StartType'
                 $listFinding.Add(('{0} start type is {1} (needs Automatic)' -f $objWanted.Name, $strStartType))

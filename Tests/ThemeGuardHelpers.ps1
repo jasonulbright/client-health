@@ -322,7 +322,7 @@ function Get-XamlUiText {
     [xml]$xml = $Text
     foreach ($objElement in @($xml.SelectNodes('//*'))) {
         foreach ($objAttribute in @($objElement.Attributes)) {
-            if ($objAttribute.LocalName -match '^(ToolTip|Text|Content|Header|Title|Watermark|OnContent|OffContent|ToolTipService.*)$' -or $objAttribute.Name -match 'Watermark$') {
+            if ($objAttribute.LocalName -match '^(ToolTip|Text|Content|Header|Title|Watermark|OnContent|OffContent|ToolTipService.*|AutomationProperties\.Name)$' -or $objAttribute.Name -match 'Watermark$') {
                 if ($objAttribute.Value -notmatch '^\{') { $objAttribute.Value }
             }
         }
@@ -618,14 +618,18 @@ function Get-FieldLabelViolation {
 
 # The capitalized words of a UI text that sentence case does not permit: a word with one capital and small letters that does
 # not start a sentence and is not a proper name. A word of capitals (OU, DISM), a name with a capital inside (CcmExec) and a
-# file name (LocationServices.log) pass. A cmdlet name (Register-DnsClient) passes too. An allowed name is removed from the text first; its case must be exact.
+# file name (LocationServices.log) pass. A cmdlet name must be on the list. An allowed name is removed from the text first; its case must be exact.
 function Get-TitleCaseWord {
     param([AllowEmptyString()][string]$Text)
     # Proper names, product names and the names of Windows parts.
     $arrName = @(
-        'Add or Remove Programs', 'Orphaned Windows Installer files', 'Active Directory', 'Active Setup', 'AppPackager Suite', 'Client Health', 'Configuration Manager',
+        'Add or Remove Programs', 'Orphaned Windows Installer files', 'Active Directory', 'Active Setup', 'AppPackager Suite Launcher', 'AppPackager Suite', 'Client Health', 'Configuration Manager',
         'Disk Cleanup', 'Group Policy', 'Jason Ulbright', 'Microsoft Policy Platform', 'Policy Platform', 'Storage Sense',
-        'SMS Provider', 'Windows Installer', 'Windows Update', 'Persist content in the client cache', 'Visual C++', 'Registry.pol', 'Run keys', 'Uninstall strings', 'Software Center',
+        'SMS Provider', 'Windows Installer', 'Windows Update', 'Persist content in the client cache', 'Visual C++', 'Registry.pol', 'Run keys', 'Uninstall strings', 'Software Center', 'Invoke-CimMethod', 'Register-DnsClient', 'Resolve-DnsName', 'Test-ComputerSecureChannel',
+        'Windows Resource Protection', 'Hyper-V', 'Local CMOS Clock', 'Free-running System Clock', 'VM IC Time', 'All Users', 'Default User',
+        'Start Pending', 'Build Tools',
+        # Field names of a check definition, column names of a CSV file and parameter values.
+        'Id', 'Ids', 'Test script block', 'unknown Kind', 'Name, Computer', 'Adsi or Auto',
         'ConfigMgr', 'Microsoft', 'Windows', 'Explorer'
     )
     # A sentence can name a control, a panel, a folder, a setting value or an option of another program. A label cannot.
@@ -633,19 +637,23 @@ function Get-TitleCaseWord {
         'Set credential', 'Enable actions', 'Dry run', 'Close anyway', 'Persist content in the client cache',
         'Scan', 'Repair', 'Wait', 'Cancel', 'Run', 'Options', 'Actions', 'Automatic', 'Manual', 'Fix'
     )
-    $strText = $Text
+    # A format placeholder stands for a value in the middle of a text. It does not start a sentence.
+    # One at the start or after the end of a sentence holds an earlier sentence, so the text after it starts a sentence.
+    $strText = $Text -replace '(^|[.!?:]\s+)\{\d+\}\s+', '$1' -replace '\{\d+(,-?\d+)?(:[^}]*)?\}', 'x'
     $boolSentence = ($Text -match '[.!?]\s*$' -or @($Text -split '\s+').Count -ge 6)
     foreach ($strName in $arrName) { $strText = $strText -creplace ('(?<![\w-])' + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
+    # The word before a named control is not capitalized, or it is the first word of the sentence.
+    $strBefore = '(?<=(?<![\w-])[a-z0-9_("''][^\s]*\s|(?:^|[.!?:]\s+)[\w-]+\s|[,;)]\s|\()'
     if ($boolSentence) {
-        foreach ($strName in $arrReference) { $strText = $strText -creplace ('(?<=[\w,;)]\s|\()' + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
+        foreach ($strName in $arrReference) { $strText = $strText -creplace ('' + $strBefore + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
     }
     # A panel name keeps its capital only where the text names the panel.
     $strText = $strText -creplace '(?<=\b(the|The|select) )(Computers|Checks)(?![\w-])|(?<![\w-])(Computers|Checks)(?= (panel|view|folder)\b)', 'x'
-    foreach ($strSentence in ($strText -split '(?<=[.!?:])\s+|[\r\n]+|\{\d\}\s*')) {
+    foreach ($strSentence in ($strText -split '(?<=[.!?:])\s+|[\r\n]+')) {
         $arrWord = @($strSentence -split '\s+' | Where-Object { $_ -cmatch '[A-Za-z]' })
         for ($intIndex = 1; $intIndex -lt $arrWord.Count; $intIndex++) {
             $strWord = $arrWord[$intIndex].Trim([char[]]'("''[]),.;:!?')
-            if ($strWord -cmatch '^[A-Z][a-z]+(-[a-z]+)*$') { $strWord }
+            if ($strWord -cmatch '^[A-Z][a-z]+(-[A-Za-z]+)*$') { $strWord }
         }
     }
 }

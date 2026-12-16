@@ -12,7 +12,7 @@ This page lists every folder and file that the tool writes.
 | `Logs\ClientHealth-startup-<yyyyMMdd-HHmmss>.txt` | The transcript of the start of the tool. |
 | `Logs\ClientHealth-crash-<yyyyMMdd-HHmmss>.txt` | The error of an unhandled exception. It is written only when one occurs. |
 
-With a site chosen in the AppPackager Suite launcher, the settings of the site are in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\client-health`.
+With a site chosen in the AppPackager Suite Launcher, the settings of the site are in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\client-health`.
 
 ## The action log
 

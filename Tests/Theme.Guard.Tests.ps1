@@ -797,7 +797,8 @@ Describe 'UI text is in sentence case (d)' {
     It 'flags the title case text "<Text>"' -ForEach @(
         @{ Text = 'Site Assignment' }, @{ Text = 'Provisioning Mode' }, @{ Text = 'Inventory Age' }, @{ Text = 'Client Services' },
         @{ Text = 'Administrative Shares' }, @{ Text = 'DNS Registration' }, @{ Text = 'Open Log File' }, @{ Text = 'Dry Run Result' },
-        @{ Text = 'Confirm Action' }, @{ Text = 'Start Scan' }, @{ Text = 'Scan ended. Two Computers have a finding.' }
+        @{ Text = 'Confirm Action' }, @{ Text = 'Start Scan' }, @{ Text = 'Scan ended. Two Computers have a finding.' },
+        @{ Text = 'Found {0} Computers' }, @{ Text = 'The tool can Open Repair for you now.' }, @{ Text = 'Run an On-Demand action' }
     ) {
         @(Get-TitleCaseWord -Text $Text).Count | Should -BeGreaterThan 0
     }
@@ -831,6 +832,17 @@ Describe 'UI text is in sentence case (d)' {
         # A XAML here-string is read as XAML above. A string with no space is a key, a path or a single word.
         $arrText = @(Get-ScriptString -Path $script:strShellPath | Where-Object { $_ -match '\s' -and $_ -notmatch '^\s*<' -and $_ -ne 'HasFinding = True' })
         $arrText.Count | Should -BeGreaterThan 60
+        $arrBad = @($arrText | Where-Object { @(Get-TitleCaseWord -Text $_).Count -gt 0 })
+        $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
+    }
+
+    It 'has sentence case in every text of <_>' -ForEach @(
+        @(Get-ChildItem -Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'Checks'), (Join-Path (Split-Path -Parent $PSScriptRoot) 'Scripts'), (Join-Path (Split-Path -Parent $PSScriptRoot) 'Module') -Recurse -Include *.ps1, *.psm1, *.psd1 |
+                ForEach-Object { $_.FullName }) + (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-ClientHealth.ps1')
+    ) {
+        $arrText = @(Get-ScriptString -Path $_ | Where-Object {
+                # Markup, code, a query, a path and a search pattern are not text for a person.
+                $_ -match '\s' -and $_ -notmatch '^\s*<|^SELECT |^HKLM:|^\\|\(\?i\)|\\[s+]|\$ErrorActionPreference|Compilers\||Connection Status|Verification Status' })
         $arrBad = @($arrText | Where-Object { @(Get-TitleCaseWord -Text $_).Count -gt 0 })
         $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
     }

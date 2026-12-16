@@ -75,7 +75,7 @@
         if ($dblRawDays -gt $dblMaxDays) {
             return [pscustomobject]@{
                 Status = 'Issue'
-                Message = ('The last hardware inventory report is from {0}, {1} days ago (limit {2} days).' -f $strReport, $dblDays, $dblMaxDays)
+                Message = ('The last hardware inventory report is from {0}, {1} {3} ago (limit {2} {4}).' -f $strReport, $dblDays, $dblMaxDays, $(if ($dblDays -eq 1) { 'day' } else { 'days' }), $(if ($dblMaxDays -eq 1) { 'day' } else { 'days' }))
                 CanRepair = $true
                 LastReportDate = $dtReport
                 AgeDays = $dblDays
@@ -83,7 +83,7 @@
         }
         [pscustomobject]@{
             Status = 'Healthy'
-            Message = ('The last hardware inventory report is from {0}, {1} days ago (limit {2} days).' -f $strReport, $dblDays, $dblMaxDays)
+            Message = ('The last hardware inventory report is from {0}, {1} {3} ago (limit {2} {4}).' -f $strReport, $dblDays, $dblMaxDays, $(if ($dblDays -eq 1) { 'day' } else { 'days' }), $(if ($dblMaxDays -eq 1) { 'day' } else { 'days' }))
             CanRepair = $false
             LastReportDate = $dtReport
             AgeDays = $dblDays

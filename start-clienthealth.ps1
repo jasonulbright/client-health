@@ -1360,7 +1360,7 @@ function Show-OptionsDialog {
     if ($script:Site.Active) {
         # The launcher chooses the site. A tool that is open keeps its site until it restarts.
         $txtSiteCode.IsReadOnly = $true
-        $txtSiteCode.ToolTip = 'Change the site in the AppPackager Suite launcher, then restart this tool.'
+        $txtSiteCode.ToolTip = 'Change the site in the AppPackager Suite Launcher, then restart this tool.'
     }
     $txtSmsProvider.Text = [string]$global:Prefs.SMSProvider
     $btnCatConnection.Add_Click({ $paneConnection.Visibility = [System.Windows.Visibility]::Visible; $paneAbout.Visibility = [System.Windows.Visibility]::Collapsed })
@@ -1926,7 +1926,7 @@ $window.Add_Loaded({
 })
 
 # Suite update notice: one shared daily lookup across the suite tools; the launcher installs.
-$null = Start-SuiteUpdateNotice -Path $PSScriptRoot -OnResult { param($u) if ($u.Available) { Add-LogLine ('Suite update available: v{0}. Update from the AppPackager Suite launcher.' -f $u.Latest) } }
+$null = Start-SuiteUpdateNotice -Path $PSScriptRoot -OnResult { param($u) if ($u.Available) { Add-LogLine ('Suite update available: v{0}. Update from the AppPackager Suite Launcher.' -f $u.Latest) } }
 $script:OwnsProcess = Test-ScriptOwnsProcess -ScriptPath $PSCommandPath -CommandLineArgs @([Environment]::GetCommandLineArgs())
 [void]$window.ShowDialog()
 try { Stop-Transcript | Out-Null } catch { $null = $_ }

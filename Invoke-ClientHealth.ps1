@@ -352,7 +352,7 @@ end {
             Write-Warning -Message 'Out-GridView is not available in this PowerShell. Use -Gui or -Repair.'
         } else {
             $arrPick = @($arrResult | Select-Object -Property 'ComputerName', 'Check', 'Status', 'Finding', 'ProposedFix', 'CanRepair', 'ExitCode', 'CheckId' |
-                    Out-GridView -Title 'Client health: select the rows to repair, then select OK' -PassThru)
+                    Out-GridView -Title 'Client Health: select the rows to repair, then select OK' -PassThru)
             foreach ($objPick in $arrPick) {
                 $objRow = $arrResult | Where-Object -FilterScript { ($_.ComputerName -eq $objPick.ComputerName) -and ($_.CheckId -eq $objPick.CheckId) } | Select-Object -First 1
                 if (($null -ne $objRow) -and $objRow.CanRepair) {

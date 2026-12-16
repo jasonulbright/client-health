@@ -1312,10 +1312,10 @@ function Invoke-ClientHealthScan {
             return
         }
         Write-ClientHealthStep -State $State -Text ('Check {0} of {1}: {2}' -f $intIndex, $Check.Count, $objCheck.Name)
-        Write-Progress -Activity 'Client health scan' -Status $objCheck.Name -PercentComplete ([int](100 * ($intIndex - 1) / $Check.Count))
+        Write-Progress -Activity 'Client Health scan' -Status $objCheck.Name -PercentComplete ([int](100 * ($intIndex - 1) / $Check.Count))
         Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrReady -Mode 'Check' -Credential $Credential -ThrottleLimit $ThrottleLimit -CheckParameter $CheckParameter
     }
-    Write-Progress -Activity 'Client health scan' -Completed
+    Write-Progress -Activity 'Client Health scan' -Completed
     Write-ClientHealthStep -State $State -Text 'Scan complete.'
 }
 
@@ -1436,7 +1436,7 @@ function Export-ClientHealthReport {
         [string]$Path,
         [ValidateSet('Csv', 'Html', 'Json')]
         [string[]]$Format = @('Csv', 'Html'),
-        [string]$Title = 'Client health report',
+        [string]$Title = 'Client Health report',
         [object[]]$Check
     )
     # The report is written also in a -WhatIf run: it records what the run found.
