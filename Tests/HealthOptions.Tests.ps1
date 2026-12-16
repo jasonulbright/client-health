@@ -46,6 +46,31 @@ Describe 'Client setup' {
     }
 }
 
+Describe 'Client setup result' {
+    BeforeAll { $script:strWindows = $env:windir }
+    BeforeEach {
+        $env:windir = [string]$TestDrive
+        [void](New-Item -Path (Join-Path -Path $TestDrive -ChildPath 'ccmsetup\Logs') -ItemType Directory -Force)
+        $script:strLog = Join-Path -Path $TestDrive -ChildPath 'ccmsetup\Logs\ccmsetup.log'
+        Set-Content -LiteralPath $script:strLog -Value 'time="20:00:00" CcmSetup is exiting with return code 0'
+        Mock -CommandName Get-ItemProperty
+        Mock -CommandName Get-ChSetupFile -MockWith { 'C:\ccmsetup.exe' }
+        Mock -CommandName Get-Process
+        Mock -CommandName Stop-ChClientService
+        Mock -CommandName Start-Service
+        Mock -CommandName Start-Sleep
+    }
+    AfterEach { $env:windir = $script:strWindows }
+    It 'reads the return code from a log that setup started again' {
+        Mock -CommandName Start-Process -MockWith { Set-Content -LiteralPath $script:strLog -Value 'time="21:00:00" CcmSetup is exiting with return code 7' }
+        (Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $false }).Status | Should -Be 'RebootRequired'
+    }
+    It 'does not take the end line of an earlier run' {
+        Mock -CommandName Start-Process
+        (Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $false }).Message | Should -BeLike '*return code unknown*'
+    }
+}
+
 Describe 'Client service stop before setup' {
     BeforeEach {
         Mock -CommandName Start-Sleep

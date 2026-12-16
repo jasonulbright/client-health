@@ -99,8 +99,13 @@ function Install-ChClient {
     $strLog = Join-Path -Path $env:windir -ChildPath 'ccmsetup\Logs\ccmsetup.log'
     $strEnd = 'CcmSetup is exiting with return code (\d+)|CcmSetup failed with error code (0x[0-9A-Fa-f]+)'
     $dtmStart = Get-Date
-    $intBefore = 0
-    if (Test-Path -LiteralPath $strLog) { $intBefore = @(Select-String -LiteralPath $strLog -Pattern $strEnd).Count }
+    # The last end line before this run. Its time stamp makes it unique. A count of lines is not safe, because client
+    # setup starts a new log file when the old one is full.
+    $strBefore = ''
+    if (Test-Path -LiteralPath $strLog) {
+        $arrLine = @(Select-String -LiteralPath $strLog -Pattern $strEnd)
+        if ($arrLine.Count -gt 0) { $strBefore = $arrLine[-1].Line }
+    }
     Stop-ChClientService
     try {
         [void](Start-Process -FilePath $strFile -ArgumentList $strArgument -PassThru -ErrorAction Stop)
@@ -128,7 +133,7 @@ function Install-ChClient {
     $strCode = 'unknown'
     if (Test-Path -LiteralPath $strLog) {
         $arrLine = @(Select-String -LiteralPath $strLog -Pattern $strEnd)
-        if (($arrLine.Count -gt 0) -and ($arrLine.Count -ne $intBefore)) {
+        if (($arrLine.Count -gt 0) -and ($arrLine[-1].Line -cne $strBefore)) {
             $objMatch = $arrLine[-1].Matches[0]
             $strCode = $objMatch.Groups[1].Value
             if (-not $strCode) { $strCode = $objMatch.Groups[2].Value }
