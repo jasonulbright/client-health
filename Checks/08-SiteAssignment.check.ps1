@@ -6,20 +6,31 @@
 # cannot get policy, so the finding needs a person: look at the client log files (LocationServices.log,
 # ClientIDManagerStartup.log) and fix the assignment (boundary groups, Active Directory publishing,
 # DNS or the site code of the client install).
+# A client that is assigned to another site than the wanted client site has a repair: the SetAssignedSite method of
+# SMS_Client (Microsoft Learn, SMS_Client class). The wanted client site is a value of its own. The site code of the SMS
+# Provider is not used: a hierarchy has more than one primary site, and a client cannot be assigned to a central
+# administration site.
 @{
     Id = 'SiteAssignment'
     Name = 'Site Assignment'
     ColumnTitle = 'Site'
-    Description = 'Checks that the ConfigMgr client has an assigned site code and a current management point.'
+    Description = 'Checks that the ConfigMgr client is assigned to the wanted site code and has a current management point.'
     Kind = 'ScriptBlock'
     Default = $true
     DetectsProblems = $true
-    Settings = @{}
+    # WantedSiteCode: the site that the clients must have. Empty: no site is wanted and the check has no repair.
+    Settings = @{
+        WantedSiteCode = ''
+    }
+    Retest = $true
+    StopsClient = $true
+    RepairDescription = 'Assign the client to the wanted site with the SetAssignedSite method, then restart CcmExec.'
     ManualAction = 'Read LocationServices.log and ClientIDManagerStartup.log, two client log files. Check that the device is in a boundary group with a management point for the site, that the site code is right, and that DNS or Active Directory publishing gives the management point. Assign the site again with the SetAssignedSite method of the SMS_Client class, or reinstall the ConfigMgr client with a site code.'
 
     Test = {
         param([hashtable]$Settings)
-        $null = $Settings
+        $strWanted = ([string]$Settings['WantedSiteCode']).Trim()
+        if ($strWanted -notmatch '^[A-Za-z0-9]{3}$') { $strWanted = '' }
         try {
             $objService = Get-CimInstance -ClassName 'Win32_Service' -Filter "Name='CcmExec'" -ErrorAction Stop
         } catch {
@@ -59,10 +70,12 @@
         # The assigned site from the client method (it only reads).
         $strAssignedSite = ''
         $strClientVersion = ''
+        $boolAssignedKnown = $false
         try {
             $objAnswer = Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName 'GetAssignedSite' -ErrorAction Stop
             if ($null -ne $objAnswer.PSObject.Properties['sSiteCode']) {
                 $strAssignedSite = ([string]$objAnswer.sSiteCode).Trim()
+                $boolAssignedKnown = $true
             }
             $objClient = Get-CimInstance -Namespace 'root\ccm' -ClassName 'SMS_Client' -ErrorAction Stop
             $strClientVersion = [string]$objClient.ClientVersion
@@ -82,11 +95,16 @@
         if ($strAssignedSite -and $strAuthoritySite -and ($strAssignedSite -ine $strAuthoritySite)) {
             $listFinding.Add(('the assigned site {0} is not the site of the authority {1}' -f $strAssignedSite, $strAuthoritySite))
         }
+        # The repair needs the answer of the client about its assigned site, not only the site of the authority.
+        $boolWrong = [bool]($strWanted -and $boolAssignedKnown -and ($strAssignedSite -ine $strWanted))
+        if ($boolWrong -and $strAssignedSite) {
+            $listFinding.Add(('the client is assigned to site {0}, not to {1}' -f $strAssignedSite, $strWanted))
+        }
         if ($listFinding.Count -gt 0) {
             return [pscustomobject]@{
                 Status = 'Issue'
                 Message = ('Site assignment problem: {0}.' -f ($listFinding -join '; '))
-                CanRepair = $false
+                CanRepair = $boolWrong
                 SiteCode = $strSite
                 ManagementPoint = $strManagementPoint
             }
@@ -98,6 +116,52 @@
             SiteCode = $strSite
             ManagementPoint = $strManagementPoint
             ClientVersion = $strClientVersion
+        }
+    }
+
+    Repair = {
+        param([hashtable]$Settings)
+        $strWanted = ([string]$Settings['WantedSiteCode']).Trim().ToUpperInvariant()
+        if ($strWanted -notmatch '^[A-Z0-9]{3}$') {
+            return [pscustomobject]@{
+                Status = 'RepairFailed'
+                Message = 'No wanted client site. Set it in Options.'
+            }
+        }
+        if ($Settings.WhatIf) {
+            return [pscustomobject]@{
+                Status = 'Issue'
+                Message = ('What if: assign the client to site {0} and restart CcmExec.' -f $strWanted)
+            }
+        }
+        try {
+            [void](Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName 'SetAssignedSite' -Arguments @{ sSiteCode = $strWanted } -ErrorAction Stop)
+            Restart-Service -Name 'CcmExec' -Force -ErrorAction Stop
+        } catch {
+            return [pscustomobject]@{
+                Status = 'RepairFailed'
+                Message = 'The site was not assigned.'
+                ErrorText = [string]$_.Exception.Message
+            }
+        }
+        $strSite = ''
+        for ($intTry = 0; ($intTry -lt 24) -and ($strSite -ine $strWanted); $intTry++) {
+            Start-Sleep -Seconds 5
+            try {
+                $strSite = ([string](Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName 'GetAssignedSite' -ErrorAction Stop).sSiteCode).Trim()
+            } catch {
+                $strSite = ''
+            }
+        }
+        if ($strSite -ine $strWanted) {
+            return [pscustomobject]@{
+                Status = 'RepairFailed'
+                Message = ('The client is assigned to site "{0}", not to {1}.' -f $strSite, $strWanted)
+            }
+        }
+        [pscustomobject]@{
+            Status = 'Repaired'
+            Message = ('The client is assigned to site {0}.' -f $strSite)
         }
     }
 }

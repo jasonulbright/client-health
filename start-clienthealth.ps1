@@ -101,7 +101,7 @@ $script:Site = Resolve-SuiteToolSite -Tool 'client-health' -ToolRoot $PSScriptRo
 function Get-ChPreferences {
     $site = if ($script:Site) { $script:Site } else { [pscustomobject]@{ Active = $false } }
     # With a site, SiteCode and SMSProvider come from the prefs of the site. The other keys stay in the old file.
-    return Read-SuiteToolPrefs -Path $global:PrefsPath -Site $site -SiteKeys @('SiteCode', 'SMSProvider') -Defaults @{ DarkMode = $true; SiteCode = ''; SMSProvider = ''; ThrottleLimit = 32; Server = '' }
+    return Read-SuiteToolPrefs -Path $global:PrefsPath -Site $site -SiteKeys @('SiteCode', 'SMSProvider') -Defaults @{ DarkMode = $true; SiteCode = ''; SMSProvider = ''; ThrottleLimit = 32; Server = ''; InstallSource = ''; ClientVersion = ''; WantedSiteCode = '' }
 }
 function Save-ChPreferences {
     param([Parameter(Mandatory)][hashtable]$Prefs)
@@ -534,7 +534,7 @@ function New-ActionRecord {
     if (-not $Account) { $Account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name }
     return [pscustomobject]@{
         StartedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); ActionId = $ActionId; Account = $Account; ComputerName = $Computer
-        Action = $Action; Mode = $(if ($DryRun) { 'Dry run' } else { 'Run' }); Outcome = $Outcome; Summary = $Summary
+        Action = $Action; Mode = $(if ($DryRun) { 'Dry Run' } else { 'Run' }); Outcome = $Outcome; Summary = $Summary
         Steps = @($Step); Detail = @($Detail)
     }
 }
@@ -570,7 +570,7 @@ function Get-RepairSummary {
     if (-not $DryRun) { $arrNotDone += 'Issue' }
     $arrBad = @($arrRow | Where-Object { $arrNotDone -contains [string]$_.Status })
     $intComputer = @($arrRow | Select-Object -ExpandProperty 'ComputerName' -Unique).Count
-    $strVerb = $(if ($DryRun) { 'Dry run' } else { 'Repair' })
+    $strVerb = $(if ($DryRun) { 'Dry Run' } else { 'Repair' })
     $strSummary = '{0} of {1} ended. {2}, {3} not done.' -f $strVerb, (Get-ClientHealthCountText -Count $intComputer -Noun 'computer'), (Get-ClientHealthCountText -Count $arrRow.Count -Noun 'result'), $arrBad.Count
     $arrStep = @($arrRow | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, (Get-CellText -Status ([string]$_.Status)) })
     $arrDetail = @($arrBad | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, $_.Finding })
@@ -596,8 +596,8 @@ function Test-ScriptOwnsProcess {
     return $false
 }
 
-# The values of the Options dialog. The site code and the SMS Provider are optional here: Client Health reads no site. The
-# footer shows them for the suite.
+# The values of the Options dialog. All are optional. With an SMS Provider and a site code, the client checks read the
+# expected client version, management point and install source from the site. The footer shows the site for the suite.
 function Test-ConnectionSetting {
     param([AllowEmptyString()][string]$SiteCode = '', [AllowEmptyString()][string]$SiteServer = '')
     $listError = New-Object -TypeName 'System.Collections.Generic.List[string]'
@@ -919,12 +919,24 @@ function Invoke-CancelWork {
 }
 $btnCancelWork.Add_Click({ Invoke-CancelWork })
 
+# The expected values of the client checks, as saved in Options. The module reads the empty ones from the site.
+function Get-ChSiteArgument {
+    return @{
+        SmsProvider = [string]$global:Prefs.SMSProvider
+        SiteCode = [string]$global:Prefs.SiteCode
+        InstallSource = [string]$global:Prefs.InstallSource
+        ClientVersion = [string]$global:Prefs.ClientVersion
+        WantedSiteCode = [string]$global:Prefs.WantedSiteCode
+    }
+}
+
 # The worker of a scan and of a repair. It runs in the background runspace, where the module is loaded.
 $script:WorkScript = {
     param($A, $State)
     try {
         $arrAllCheck = @(Get-ClientHealthCheck -Id 'All')
-        $hashRun = @{ Credential = $A.Credential; ThrottleLimit = $A.ThrottleLimit; State = $State }
+        $hashSite = Get-ClientHealthSiteValue -Site $A.Site -Credential $A.Credential
+        $hashRun = @{ Credential = $A.Credential; ThrottleLimit = $A.ThrottleLimit; State = $State; Site = $hashSite }
         $listOut = New-Object -TypeName 'System.Collections.Generic.List[object]'
         if ($A.Kind -eq 'Scan') {
             $State['Step'] = 'Building the target list.'
@@ -944,7 +956,7 @@ $script:WorkScript = {
                 $arrDoneCheckId = @($arrRepair | ForEach-Object { $_.CheckId } | Select-Object -Unique)
                 $arrDoneName = @($arrRepair | Where-Object { -not $_.Local } | ForEach-Object { $_.ComputerName } | Select-Object -Unique)
                 foreach ($objCheck in @($arrAllCheck | Where-Object { $arrDoneCheckId -contains $_.Id })) {
-                    foreach ($objRow in @(Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrDoneName -Mode 'Check' -Credential $A.Credential -ThrottleLimit $A.ThrottleLimit)) { $listOut.Add($objRow) }
+                    foreach ($objRow in @(Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrDoneName -Mode 'Check' -Credential $A.Credential -ThrottleLimit $A.ThrottleLimit -Site $hashSite)) { $listOut.Add($objRow) }
                 }
             }
         }
@@ -994,7 +1006,7 @@ function Invoke-Scan {
     $script:WorkKind = 'Scan'
     Add-LogLine ('Scan: {0}, {1} at the same time.' -f (Get-ClientHealthCountText -Count $arrCheckId.Count -Noun 'check'), (Get-ClientHealthCountText -Count $intThrottle -Noun 'computer'))
     Start-BackgroundWork -Title 'Scanning' -Step 'Starting.' -Work $script:WorkScript `
-        -Arguments @{ Kind = 'Scan'; Target = $setting.Target; CheckId = $arrCheckId; Credential = $setting.Target['Credential']; ThrottleLimit = $intThrottle } `
+        -Arguments @{ Kind = 'Scan'; Site = (Get-ChSiteArgument); Target = $setting.Target; CheckId = $arrCheckId; Credential = $setting.Target['Credential']; ThrottleLimit = $intThrottle } `
         -OnDone {
             param($State)
             $script:WorkKind = ''
@@ -1075,7 +1087,7 @@ function Invoke-Repair {
     $script:WorkKind = 'Repair'
     $objCredential = $(if ([bool]$chkAltCred.IsChecked) { $script:Credential } else { $null })
     Start-BackgroundWork -Title $(if ($boolDry) { 'Dry Run' } else { 'Repairing' }) -Step 'Starting.' -Work $script:WorkScript `
-        -Arguments @{ Kind = 'Repair'; Rows = $arrRow; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
+        -Arguments @{ Kind = 'Repair'; Site = (Get-ChSiteArgument); Rows = $arrRow; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
         -OnDone {
             param($State)
             $run = $script:ActionRun
@@ -1187,8 +1199,8 @@ function Show-OptionsDialog {
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="Options" Width="640" Height="400"
-    MinWidth="560" MinHeight="380"
+    Title="Options" Width="640" Height="620"
+    MinWidth="560" MinHeight="600"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     GlowBrush="{DynamicResource MahApps.Brushes.Accent}"
     NonActiveGlowBrush="{DynamicResource MahApps.Brushes.Accent}"
@@ -1323,7 +1335,7 @@ function Show-OptionsDialog {
         </Grid.RowDefinitions>
         <Border Grid.Column="0" Grid.Row="0" Padding="6,12,0,12">
             <StackPanel>
-                <Button x:Name="btnCatConnection" Content="Connection" Style="{StaticResource CategoryRowStyle}" ToolTip="Show the SMS Provider and the site code settings."/>
+                <Button x:Name="btnCatConnection" Content="Connection" Style="{StaticResource CategoryRowStyle}" ToolTip="Show the site settings and the expected client values."/>
                 <Button x:Name="btnCatAbout"      Content="About"      Style="{StaticResource CategoryRowStyle}" ToolTip="Show the version, the author and the license of Client Health."/>
             </StackPanel>
         </Border>
@@ -1337,7 +1349,16 @@ function Show-OptionsDialog {
                 <TextBlock Text="Site Code" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtSiteCode" FontSize="12" Padding="6,4,6,4"
                          Controls:TextBoxHelper.Watermark="For example XYZ. Optional." Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Site Code" ToolTip="Enter the three-character site code of the site. This is optional."/>
-                <TextBlock Text="Client Health connects to the computers with the Windows account that runs it, or with the alternate credential that you set in the Computers panel. It stores no password and reads no site. The site code and the SMS Provider are optional. The footer of the suite shows them. The account needs local administrator rights on each computer (WinRM). Only a repair makes changes."
+                <TextBlock Text="Client Install Source" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
+                <TextBox x:Name="txtInstallSource" FontSize="12" Padding="6,4,6,4"
+                         Controls:TextBoxHelper.Watermark="Empty: the folder on the site server" AutomationProperties.Name="Client Install Source" ToolTip="Enter the folder that has ccmsetup.exe. Leave it empty to use the client installation folder of the site server."/>
+                <TextBlock Text="Client Version" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
+                <TextBox x:Name="txtClientVersion" FontSize="12" Padding="6,4,6,4"
+                         Controls:TextBoxHelper.Watermark="Empty: the version of the site" Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Client Version" ToolTip="Enter the client version that the computers must have. Leave it empty to use the client version of the site."/>
+                <TextBlock Text="Wanted Client Site" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
+                <TextBox x:Name="txtWantedSite" FontSize="12" Padding="6,4,6,4"
+                         Controls:TextBoxHelper.Watermark="Empty: no site is wanted" Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Wanted Client Site" ToolTip="Enter the site code that the clients must have. Leave it empty to keep each client on its assigned site."/>
+                <TextBlock Text="Client Health connects to the computers with the Windows account that runs it, or with the alternate credential that you set in the Computers panel. It stores no password. With the SMS Provider and the site code, the client checks read the client version, the management point and the install source from the site. The footer of the suite shows the site. The account needs local administrator rights on each computer (WinRM). Only a repair makes changes."
                            FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"
                            Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
             </StackPanel>
@@ -1373,6 +1394,9 @@ function Show-OptionsDialog {
     if ($txtAboutVersion) { $txtAboutVersion.Text = ($txtAboutVersion.Text -replace 'v[0-9][0-9\.]*[0-9]\s*$', ('v' + $script:AppVersion)) }
     $txtSiteCode    = $dlg.FindName('txtSiteCode')
     $txtSmsProvider = $dlg.FindName('txtSmsProvider')
+    $txtInstallSource = $dlg.FindName('txtInstallSource')
+    $txtClientVersion = $dlg.FindName('txtClientVersion')
+    $txtWantedSite = $dlg.FindName('txtWantedSite')
     $btnOk          = $dlg.FindName('btnOk')
     $btnCancel      = $dlg.FindName('btnCancel')
     $txtSiteCode.Text    = [string]$global:Prefs.SiteCode
@@ -1382,11 +1406,24 @@ function Show-OptionsDialog {
         $txtSiteCode.ToolTip = 'Change the site in the AppPackager Suite Launcher, then restart this tool.'
     }
     $txtSmsProvider.Text = [string]$global:Prefs.SMSProvider
+    $txtInstallSource.Text = [string]$global:Prefs.InstallSource
+    $txtClientVersion.Text = [string]$global:Prefs.ClientVersion
+    $txtWantedSite.Text = [string]$global:Prefs.WantedSiteCode
     $btnCatConnection.Add_Click({ $paneConnection.Visibility = [System.Windows.Visibility]::Visible; $paneAbout.Visibility = [System.Windows.Visibility]::Collapsed })
     $btnCatAbout.Add_Click({      $paneConnection.Visibility = [System.Windows.Visibility]::Collapsed; $paneAbout.Visibility = [System.Windows.Visibility]::Visible })
     $btnOk.Add_Click({
         $newSite = if ($script:Site.Active) { [string]$global:Prefs.SiteCode } else { [string]$txtSiteCode.Text }
         $check = Test-ConnectionSetting -SiteCode $newSite -SiteServer ([string]$txtSmsProvider.Text)
+        $strVersion = ([string]$txtClientVersion.Text).Trim()
+        if ($strVersion -and $strVersion -notmatch '^\d+(\.\d+){3}$') {
+            [void](Show-ThemedMessage -Owner $dlg -Title 'Client Health' -Message 'The client version has four numbers, for example 5.00.9999.1000.' -Icon Warn)
+            return
+        }
+        $strWantedSite = ([string]$txtWantedSite.Text).Trim().ToUpperInvariant()
+        if ($strWantedSite -and $strWantedSite -notmatch '^[A-Z0-9]{3}$') {
+            [void](Show-ThemedMessage -Owner $dlg -Title 'Client Health' -Message 'The wanted client site has three letters or digits.' -Icon Warn)
+            return
+        }
         if (-not $check.IsValid) {
             # The title differs from the owner title (Options), so the two windows are not confused.
             [void](Show-ThemedMessage -Owner $dlg -Title 'Client Health' -Message ($check.Errors -join [Environment]::NewLine) -Icon Warn)
@@ -1394,6 +1431,9 @@ function Show-OptionsDialog {
         }
         $global:Prefs.SiteCode    = $check.SiteCode
         $global:Prefs.SMSProvider = $check.SiteServer
+        $global:Prefs.InstallSource = ([string]$txtInstallSource.Text).Trim()
+        $global:Prefs.ClientVersion = $strVersion
+        $global:Prefs.WantedSiteCode = $strWantedSite
         Save-ChPreferences -Prefs $global:Prefs
         $dlg.DialogResult = $true; $dlg.Close()
     })

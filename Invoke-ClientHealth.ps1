@@ -74,6 +74,26 @@
 .PARAMETER ListChecks
     Lists the checks and stops.
 
+.PARAMETER SmsProvider
+    Computer of the SMS Provider. With -SiteCode, the checks read the client version, the management point and the
+    install source from the site.
+
+.PARAMETER SiteCode
+    The site code that the client must have.
+
+.PARAMETER InstallSource
+    Folder with ccmsetup.exe. Default: the Client folder of the site server.
+
+.PARAMETER ManagementPoint
+    Management point for ccmsetup.exe. Default: the management point of the site.
+
+.PARAMETER ClientVersion
+    The client version that the computers must have. Default: the client version of the site.
+
+.PARAMETER WantedSiteCode
+    The site that the clients must have. The check SiteAssignment then reports and repairs another assignment.
+    -SiteCode, the site of the SMS Provider, never changes the assignment of a client.
+
 .PARAMETER CheckParameter
     Extra script parameters for each check, keyed by check Id. Example:
     @{ UserProfile = @{ Days = 180 }; TimeSync = @{ NtpServer = 'dc01.contoso.com' } }
@@ -191,6 +211,25 @@ param(
 
     [Parameter(ParameterSetName = 'Scan')]
     [hashtable]$CheckParameter,
+
+    [Parameter(ParameterSetName = 'Scan')]
+    [string]$SmsProvider,
+
+    [Parameter(ParameterSetName = 'Scan')]
+    [ValidatePattern('^[A-Za-z0-9]{3}$')]
+    [string]$SiteCode,
+
+    [Parameter(ParameterSetName = 'Scan')]
+    [string]$InstallSource,
+
+    [Parameter(ParameterSetName = 'Scan')]
+    [string]$ManagementPoint,
+
+    [Parameter(ParameterSetName = 'Scan')]
+    [string]$ClientVersion,
+
+    [ValidatePattern('^([A-Za-z0-9]{3})?$')]
+    [string]$WantedSiteCode,
 
     [Parameter(ParameterSetName = 'Scan')]
     [ValidateRange(1, 256)]
@@ -334,6 +373,14 @@ end {
         Credential = $objCredential
         ThrottleLimit = $ThrottleLimit
         CheckParameter = $CheckParameter
+        Site = @{
+            SmsProvider = $SmsProvider
+            SiteCode = $SiteCode
+            InstallSource = $InstallSource
+            ManagementPoint = $ManagementPoint
+            ClientVersion = $ClientVersion
+            WantedSiteCode = $WantedSiteCode
+        }
     }
 
     # Scan (check mode).

@@ -18,7 +18,7 @@ Use this page on a new installation, or to check the first computers.
 - WinRM access from this computer to each computer that you check.
 - A Windows account that is a local administrator on each computer that you check. Without these rights, most checks return Not run. See [Permissions](reference/permissions.md).
 
-The tool needs no ConfigMgr console and no connection to a site. The window connects with the Windows account that runs it, or with an alternate credential. It stores no password.
+The tool needs no ConfigMgr console. A connection to a site is optional. See [Options](core/options.md). The window connects with the Windows account that runs it, or with an alternate credential. It stores no password.
 
 ## Steps
 

@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4)](#requirements)
 [![License](https://img.shields.io/github/license/jasonulbright/client-health)](LICENSE)
 
-Check the health of the ConfigMgr client on one computer or on many computers. The tool has 21 checks. A scan runs 20 of them by default; Windows Update Components Reset is on demand. It works over WinRM and shows one row for each computer and one column for each check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable Actions** is on, and each one goes to an action log.
+Check the health of the ConfigMgr client on one computer or on many computers. The tool has 27 checks. A scan runs 26 of them by default; Windows Update Components Reset is on demand. It works over WinRM and shows one row for each computer and one column for each check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable Actions** is on, and each one goes to an action log.
 
 ![Client Health after a scan of two computers](docs/images/computers-matrix.png)
 
@@ -16,7 +16,7 @@ The user guide is in [docs/index.md](docs/index.md). It has one page for each pa
 ## Features
 
 - One window, two views and a dialog: Computers (targets, scan, matrix, repair, export), Checks (the checks to run) and Options.
-- Has 21 checks, for example the ConfigMgr client service, the client cache, the Microsoft Policy Platform, site assignment, pending restart, inventory age, the WMI repository, Group Policy Registry.pol, the component store, disk space and stale user profiles. See [docs/reference/checks.md](docs/reference/checks.md).
+- Has 27 checks, for example the ConfigMgr client and its version, identity and database, the client cache, the Microsoft Policy Platform, site assignment, pending restart, inventory age, the WMI repository, Group Policy Registry.pol, the component store, disk space and stale user profiles. See [docs/reference/checks.md](docs/reference/checks.md).
 - Takes the computers from a list of names, a list file, an Active Directory group or an OU. It can also check the computer that runs the tool.
 - Scans many computers at the same time (default 32, up to 256) and keeps going when one computer does not answer.
 - Shows the result as a matrix: Pass, Fail, Restart, Error, Offline, Not run and On demand. A tooltip and the detail box give the finding and the fix.
@@ -30,7 +30,7 @@ The user guide is in [docs/index.md](docs/index.md). It has one page for each pa
 - Windows 10 / 11 or Server 2016+
 - PowerShell 5.1 (PowerShell 7 also works)
 - .NET Framework 4.7.2+
-- WinRM access to each computer that you check, and an account that is a local administrator on it. The tool needs no ConfigMgr console and no connection to a site.
+- WinRM access to each computer that you check, and an account that is a local administrator on it. The tool needs no ConfigMgr console. A connection to a site is optional: the client checks read the expected values from it.
 
 The window connects with the Windows account that runs it, or with an alternate credential that you give. The tool keeps the credential in memory only and stores no password.
 
