@@ -4,25 +4,40 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.15.0004] - 2026-12-15
+
+## Scan with 27 checks, six of them new
+
 ### Added
 
-- Install a missing or broken ConfigMgr client with ccmsetup.exe.
-- Add the checks Client Version, Client Database, Client Identity, Stuck BITS Jobs, Windows Update Source and Missing Windows Installer Files, each with a repair.
-- Repair a wrong site code, when you set the wanted client site in the Options field Wanted Client Site or with -WantedSiteCode.
-- Run the scan of a check again before each of these repairs, and repair only a fault that it finds.
-- Keep the settings of the last client installation, and change nothing when one cannot be kept or when a task sequence or an installation runs.
-- Get the expected client version, management point and install source from the site. Add the Options fields Client Install Source and Client Version, and the command line parameters -SmsProvider, -SiteCode, -InstallSource, -ManagementPoint and -ClientVersion.
+- Install a missing or broken ConfigMgr client.
+- Find an old client version, and upgrade the client.
+- Find a damaged client database, and reinstall the client.
+- Find a bad or duplicate client identity, and make a new one.
+- Find stuck BITS jobs, and cancel them.
+- Find a wrong Windows Update source, and correct it.
+- Find missing Windows Installer cache files, and repair the products.
+- Assign a client with a wrong site code to the wanted site.
+- Add the Options fields Client Install Source, Client Version and Wanted Client Site.
+- Read the client version, management point and install source from the site.
+- Add command line parameters for the site and the expected client values.
+
+### Changed
+
+- Scan again before a client repair, and repair only found faults.
+- Keep the settings of the last client installation during a reinstall.
+- Stop a client repair while a task sequence or installation runs.
+- Update the guide and its images.
 
 ### Fixed
 
-- Write every check name and column title in Title Case.
-- Wrap the Description and Repair text of the Checks grid, and use the full width of the window.
-- Write the correct singular or plural after a count, for example "1 computer".
-- Name the Windows Update column "Update reset". It was "WSUS Cache".
-- Name the check "Orphaned Windows Installer files" correctly in the Low disk space text.
+- Write check names and column titles in Title Case.
+- Wrap long text in the Checks view, and use the full width.
+- Write the correct singular or plural after a count.
+- Name the Windows Update column "Update Reset" instead of "WSUS Cache".
+- Name the orphaned installer files check correctly in the disk space finding.
 - Show one label before a manual fix.
-- Make the confirmation window wider, so that the command sfc /scannow does not break across lines.
-- Update the guide images, and describe the Options fields and their messages correctly.
+- Keep each command on one line in the confirmation window.
 
 ## [2026.12.15.0003] - 2026-12-15
 
