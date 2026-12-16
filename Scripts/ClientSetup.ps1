@@ -45,6 +45,8 @@ function Get-ChKeptSetting {
             'CCMLOGMAXHISTORY', 'CCMDEBUGLOGGING', 'CCMEVALINTERVAL', 'CCMEVALHOUR', 'CCMCERTNAMECHECK', 'CCMALWAYSINF', 'MANAGEDINSTALLER')) {
         $hashForm[$strName] = '^\d{1,10}$'
     }
+    # Client push sets INSTALL=ALL.
+    $hashForm['INSTALL'] = '^ALL$'
     foreach ($strName in @('CCMENABLELOGGING', 'DISABLESITEOPT', 'DISABLECACHEOPT', 'NOTIFYONLY', 'IGNOREAPPVVERSIONCHECK')) {
         $hashForm[$strName] = '^(TRUE|FALSE|0|1)$'
     }
@@ -63,6 +65,8 @@ function Get-ChKeptSetting {
             $strName = $Matches[1]
             $strValue = ([string]$Matches[2]) -replace '^"(.*)"$', '$1'
             if ($arrNoParameter -contains $strName) { continue }
+            # Client push gives its own settings file in the ccmsetup folder. The line has its settings as properties too.
+            if (($strName -eq 'config') -and (@('MobileClient.tcf', 'MobileClientUnicode.tcf' | ForEach-Object -Process { $_; Join-Path -Path $env:windir -ChildPath "ccmsetup\$_" }) -contains $strValue)) { continue }
             if ((@('UsePKICert', 'NoCRLCheck', 'AllowMetered') -contains $strName) -and (-not $strValue)) {
                 $listParameter.Add('/{0}' -f $strName)
             } elseif (($strName -eq 'AlwaysExcludeUpgrade') -and ($strValue -match '^(TRUE|FALSE)$')) {
@@ -86,7 +90,13 @@ function Get-ChKeptSetting {
                 continue
             }
             if ($strValue -notmatch '^[A-Za-z0-9._\\:/\-]+$') { $strValue = '"{0}"' -f $strValue }
-            $listProperty.Add(('{0}={1}' -f $strName, $strValue))
+            # A line can have a property two times, in different case. The last value counts, as for Windows Installer.
+            $intAt = $listProperty.FindIndex([Predicate[string]] { param($strKept) $strKept.StartsWith("$strName=") })
+            if ($intAt -ge 0) {
+                $listProperty[$intAt] = '{0}={1}' -f $strName, $strValue
+            } else {
+                $listProperty.Add(('{0}={1}' -f $strName, $strValue))
+            }
             continue
         }
         if (($strToken -match 'ccmsetup\.exe$') -or ($strToken -eq 'CCMALLOWSILENTREBOOT')) { continue }

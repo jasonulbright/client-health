@@ -97,6 +97,19 @@ Describe 'Settings of the last installation' {
         Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01' } -Force |
             Should -Be '/mp:mp01 /forceinstall /UsePKICert SMSSITECODE=ABC CCMHOSTNAME=cmg.contoso.com/CCM_Proxy_MutualAuth/72 SMSCACHESIZE=20480 CCMCERTSEL="SubjectStr:contoso com" SMSMPLIST=http://mp01'
     }
+    It 'keeps the settings of a client push installation' {
+        # LastSuccessfulInstallParams of CM01, a client that client push installed.
+        $script:strLine = ' "/config:C:\Windows\ccmsetup\MobileClientUnicode.tcf" "/runservice" CCMCERTID="SMS;B768B23A487D445A760C6FFC958A34229F0FACD6" CCMCERTSTORE="MY" CCMFIRSTCERT="1" CCMHTTPPORT="80" CCMHTTPSPORT="443" CCMHTTPSSTATE="1248" CCMPKICERTOPTIONS="1" INSTALL="ALL" MANAGEDINSTALLER="0" SMSMPLIST="CM01.contoso.com" SMSSITECODE="MCM" smsmplist="CM01.contoso.com"'
+        (Get-ChKeptSetting -Line $script:strLine).Lost | Should -BeNullOrEmpty
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01' } -Force |
+            Should -Be '/mp:mp01 /forceinstall SMSSITECODE=ABC CCMCERTSTORE=MY CCMFIRSTCERT=1 CCMHTTPPORT=80 CCMHTTPSPORT=443 INSTALL=ALL MANAGEDINSTALLER=0 SMSMPLIST=CM01.contoso.com'
+    }
+    It 'refuses another settings file' {
+        foreach ($strLine in '"/config:C:\temp\MobileClient.tcf"', '"/config:C:\Windows\ccmsetup\Other.tcf"', '"/config:C:\Windows\ccmsetup\..\MobileClient.tcf"', 'INSTALL="CLIENT"') {
+            (Get-ChKeptSetting -Line $strLine).Lost | Should -Not -BeNullOrEmpty -Because $strLine
+        }
+        (Get-ChKeptSetting -Line '/config:MobileClient.tcf').Lost | Should -BeNullOrEmpty
+    }
     It 'changes nothing when a setting cannot be kept' {
         Mock -CommandName Start-Process
         Mock -CommandName Stop-ChClientService
