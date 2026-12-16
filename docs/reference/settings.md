@@ -11,10 +11,12 @@ This page lists every setting with its default and where the tool stores it.
 | Domain Controller (`Server`) | Empty | Computers view | At each scan |
 | Site code (`SiteCode`) | Empty | Options dialog | When you select OK |
 | SMS Provider (`SMSProvider`) | Empty | Options dialog | When you select OK |
+| Client install source (`InstallSource`) | Empty | Options dialog | When you select OK |
+| Client version (`ClientVersion`) | Empty | Options dialog | When you select OK |
 | Enable Actions | Off | Sidebar switch | Never. It is off at each start. |
 | Active view | Computers | Sidebar | When you close the tool |
 
-The window stores the first five settings in `ClientHealth.prefs.json` and the active view in `ClientHealth.windowstate.json`. With a site chosen in the AppPackager Suite Launcher, the site code and the SMS Provider go to the settings of that site. Without a site, the environment variables `SUITE_CM_SITECODE` and `SUITE_CM_PROVIDER` fill an empty site code or SMS Provider.
+The window stores the first seven settings in `ClientHealth.prefs.json` and the active view in `ClientHealth.windowstate.json`. With a site chosen in the AppPackager Suite Launcher, the site code and the SMS Provider go to the settings of that site. Without a site, the environment variables `SUITE_CM_SITECODE` and `SUITE_CM_PROVIDER` fill an empty site code or SMS Provider.
 
 ## Check settings
 
@@ -47,6 +49,15 @@ The check settings are in [Reference: checks](checks.md). They are not in the wi
 | DiskSpace | MinFreePercent | 20 (0 is off) |
 | DiskSpace | Drives | System |
 | UserProfile | Days | 90 |
+| ConfigMgrClient, ClientVersion, ClientDatabase | InstallSource, ManagementPoint, SiteCode | Empty: from Options or the site |
+| ConfigMgrClient, ClientVersion, ClientDatabase | SetupTimeoutMinutes | 45 |
+| SiteAssignment | SiteCode | Empty: from Options |
+| ClientVersion | ClientVersion | Empty: from Options or the site |
+| ClientDatabase | ErrorDays | 7 |
+| ClientIdentity | SmsProvider, SiteCode | Empty: from Options |
+| BitsJobs | MinAgeHours | 24 |
+| UpdateSource | UpdateServer | Empty |
+| MissingInstallerFiles | PackageSource | None |
 
 ## Environment variables
 

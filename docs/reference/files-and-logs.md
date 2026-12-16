@@ -6,7 +6,7 @@ This page lists every folder and file that the tool writes.
 
 | Path | Content |
 |---|---|
-| `ClientHealth.prefs.json` | The settings: DarkMode, SiteCode, SMSProvider, ThrottleLimit and Server. |
+| `ClientHealth.prefs.json` | The settings: DarkMode, SiteCode, SMSProvider, InstallSource, ClientVersion, ThrottleLimit and Server. |
 | `ClientHealth.windowstate.json` | The active view and the size and position of the window. |
 | `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open Log File** opens it. |
 | `Logs\ClientHealth-startup-<yyyyMMdd-HHmmss>.txt` | The transcript of the start of the tool. |
@@ -52,6 +52,8 @@ A report has the name `ClientHealth-<yyyyMMdd-HHmmss>` and the extensions `.csv`
 
 | Path | Written by |
 |---|---|
+| `%windir%\Temp\ClientHealthSetup`, removed when client setup ends | The copy of the client install source. |
+| `%windir%\ccmsetup\Logs\ccmsetup.log` | Client setup, during a client repair. |
 | `C:\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer Files. |
 | A JSON backup next to the log of the script | The repair of Unquoted Program Paths. |
 | A backup of `Registry.pol` | The repair of Group Policy Registry.pol. |

@@ -65,7 +65,8 @@ $strSetup = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '
             foreach ($objMatch in @(Select-String -LiteralPath $strLog -Pattern '<time="(\d+:\d+:\d+)[^"]*" date="(\d\d-\d\d-\d{4})"[^>]*type="3"')) {
                 $strStamp = '{0} {1}' -f $objMatch.Matches[0].Groups[2].Value, $objMatch.Matches[0].Groups[1].Value
                 $dtmLine = [datetime]::ParseExact($strStamp, 'MM-dd-yyyy H:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture)
-                if ($dtmLine -ge $dtmLimit) { $intError++ }
+                # 0x80041002 is the WMI "not found" code that a new client writes while it makes its objects.
+                if (($dtmLine -ge $dtmLimit) -and ($objMatch.Line -notmatch 'Error 0x80041002')) { $intError++ }
             }
         }
         if ($intError -gt 0) { $listFinding.Add(('CcmSqlCE.log has {0} SQL CE error lines' -f $intError)) }

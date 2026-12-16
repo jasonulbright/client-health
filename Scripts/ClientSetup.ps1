@@ -35,6 +35,13 @@ function Get-ChSetupArgument {
     $strSiteCode = [string]$Settings['SiteCode']
     if (-not $strSiteCode) { $strSiteCode = 'AUTO' }
     $listArgument.Add(('SMSSITECODE={0}' -f $strSiteCode))
+    # The fallback status point and the DNS suffix of the last installation stay.
+    $objKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCMSetup' -ErrorAction SilentlyContinue
+    if (($null -ne $objKey) -and ($null -ne $objKey.PSObject.Properties['LastSuccessfulInstallParams'])) {
+        foreach ($objMatch in [regex]::Matches([string]$objKey.LastSuccessfulInstallParams, '\b(FSP|DNSSUFFIX)="([A-Za-z0-9.\-]+)"')) {
+            $listArgument.Add(('{0}={1}' -f $objMatch.Groups[1].Value, $objMatch.Groups[2].Value))
+        }
+    }
     return ($listArgument -join ' ')
 }
 

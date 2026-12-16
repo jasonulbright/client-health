@@ -19,6 +19,7 @@ BeforeAll {
 }
 
 Describe 'Client setup' {
+    BeforeEach { Mock -CommandName Get-ItemProperty }
     It 'uses the management point and puts parameters before properties' {
         Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01.contoso.com'; SiteCode = 'ABC' } -Force |
             Should -Be '/mp:mp01.contoso.com /forceinstall SMSSITECODE=ABC'
@@ -26,6 +27,11 @@ Describe 'Client setup' {
     It 'uses the copied install source without a management point, and AUTO without a site code' {
         Get-ChSetupArgument -Settings @{ StagedInstallSource = 'C:\Stage'; InstallSource = '\\srv\Client' } |
             Should -Be '/source:"C:\Stage" SMSSITECODE=AUTO'
+    }
+    It 'keeps the fallback status point and the DNS suffix of the last installation' {
+        Mock -CommandName Get-ItemProperty -MockWith { [pscustomobject]@{ LastSuccessfulInstallParams = ' "/mp:mp01" FSP="fsp01.contoso.com" DNSSUFFIX="contoso.com" SMSSITECODE="OLD"' } }
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01'; SiteCode = 'ABC' } |
+            Should -Be '/mp:mp01 SMSSITECODE=ABC FSP=fsp01.contoso.com DNSSUFFIX=contoso.com'
     }
     It 'starts nothing in a dry run' {
         Mock -CommandName Start-Process
@@ -128,6 +134,7 @@ Describe 'Client database' {
         $strLine = '<![LOG[Failed to open database]LOG]!><time="{0:HH:mm:ss}.000+000" date="{0:MM-dd-yyyy}" component="CcmSqlCE" context="" type="3" thread="1" file="a.cpp:1">'
         Set-Content -LiteralPath (Join-Path -Path $script:strClient -ChildPath 'Logs\CcmSqlCE.log') -Value @(
             ($strLine -f (Get-Date).AddDays(-30)), ($strLine -f (Get-Date).AddMinutes(5)))
+        Add-Content -LiteralPath (Join-Path -Path $script:strClient -ChildPath 'Logs\CcmSqlCE.log') -Value (($strLine -replace 'Failed to open database', 'Failed to load object. Error 0x80041002') -f (Get-Date).AddMinutes(5))
         (& $script:objDef.Test @{ ErrorDays = 7 }).Message | Should -BeLike '*1 SQL CE error lines*'
     }
     It 'reports a failed database check of ccmeval' {
