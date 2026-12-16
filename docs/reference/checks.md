@@ -58,6 +58,10 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - A query that gets no answer is repeated for 2 minutes before the client is called broken. A client that is starting is not installed again.
 - A reinstall keeps the assigned site of the client. Without one, it uses the wanted client site, then the site of the last installation, then automatic site assignment.
 
+A reinstall or an upgrade keeps the documented parameters and properties of the last installation, for example `/UsePKICert`, `CCMHOSTNAME` and `SMSCACHESIZE`. When the last installation has a setting that cannot be kept, for example `/config`, `/regtoken` or an unknown property, nothing is changed and the result is Repair failed.
+
+The repairs of Client, Site Assignment, Client Version, Client Database and Client Identity can stop `CcmExec`. They change nothing while a task sequence or a software installation runs on the computer. The result is then Repair failed.
+
 Each repair of the checks Client, Site Assignment, Client Version, Client Database, Client Identity, Stuck BITS Jobs, Windows Update Source and Missing Windows Installer Files first runs the scan of that check again. It repairs only when the scan finds a fault that has a repair.
 
 For an installation, the tool copies the install source from this computer to a new folder `%windir%\ClientHealthSetup-<random>` on the computer, then removes the copy. Only administrators and SYSTEM can write there. When the copy fails, the computer gets no repair. With a management point, only `ccmsetup.exe` is copied and the computer downloads the other files from the management point.

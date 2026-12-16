@@ -71,6 +71,7 @@ Describe 'Client setup result' {
         Mock -CommandName Get-ChSetupFile -MockWith { 'C:\ccmsetup.exe' }
         Mock -CommandName Get-Process
         Mock -CommandName Stop-ChClientService
+        Mock -CommandName Get-ChBusyReason -MockWith { '' }
         Mock -CommandName Start-Service
         Mock -CommandName Start-Sleep
     }
@@ -82,6 +83,86 @@ Describe 'Client setup result' {
     It 'does not take the end line of an earlier run' {
         Mock -CommandName Start-Process
         (Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $false }).Message | Should -BeLike '*return code unknown*'
+    }
+}
+
+Describe 'Settings of the last installation' {
+    BeforeEach {
+        Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ sSiteCode = 'ABC' } }
+        $script:strLine = ''
+        Mock -CommandName Get-ItemProperty -MockWith { [pscustomobject]@{ LastSuccessfulInstallParams = $script:strLine } }
+    }
+    It 'keeps documented parameters and properties, parameters first' {
+        $script:strLine = ' "/mp:old" "/runservice" "/UsePKICert" CCMCERTID="SMS;AB" CCMHOSTNAME="cmg.contoso.com/CCM_Proxy_MutualAuth/72" SMSCACHESIZE="20480" CCMHTTPSSTATE="224" CCMCERTSEL="SubjectStr:contoso com" smsmplist="http://mp01" SMSSITECODE="OLD"'
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01' } -Force |
+            Should -Be '/mp:mp01 /forceinstall /UsePKICert SMSSITECODE=ABC CCMHOSTNAME=cmg.contoso.com/CCM_Proxy_MutualAuth/72 SMSCACHESIZE=20480 CCMCERTSEL="SubjectStr:contoso com" SMSMPLIST=http://mp01'
+    }
+    It 'changes nothing when a setting cannot be kept' {
+        Mock -CommandName Start-Process
+        Mock -CommandName Stop-ChClientService
+        foreach ($strLine in '"/config:c:\a.txt"', '"/regtoken:secret"', 'UNKNOWNPROPERTY="1"', 'SMSCACHESIZE="1 /uninstall"', 'FSP="a" junk', 'SMSROOTKEYPATH="c:\trk"') {
+            $script:strLine = $strLine
+            $objResult = Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $false }
+            $objResult.Status | Should -Be 'RepairFailed' -Because $strLine
+            $objResult.Message | Should -BeLike '*cannot keep*'
+            $objResult.Message | Should -Not -BeLike '*secret*'
+        }
+        Should -Invoke -CommandName Start-Process -Times 0
+        Should -Invoke -CommandName Stop-ChClientService -Times 0
+    }
+    It 'does not give an internet client automatic site assignment' {
+        Mock -CommandName Invoke-CimMethod -MockWith { throw 'no client' }
+        $script:strLine = 'CCMHOSTNAME="cmg.contoso.com"'
+        (Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $true }).Message | Should -BeLike '*CCMHOSTNAME without a site code*'
+    }
+}
+
+Describe 'Client busy' {
+    BeforeEach {
+        Mock -CommandName Get-Process
+        $script:intState = 1
+        Mock -CommandName Get-CimInstance -MockWith { [pscustomobject]@{ EvaluationState = $script:intState; ClientVersion = '1.0' } }
+    }
+    It 'is free with nothing to install' {
+        Get-ChBusyReason | Should -Be ''
+    }
+    It 'sees a task sequence and a running installation' {
+        $script:intState = 12
+        Get-ChBusyReason | Should -Be 'the client installs software'
+        Mock -CommandName Get-Process -MockWith { [pscustomobject]@{ Id = 1 } }
+        Get-ChBusyReason | Should -Be 'a task sequence runs'
+    }
+    It 'lets a client that does not answer be repaired, not one that answers without the lists' {
+        Mock -CommandName Get-CimInstance -MockWith { throw 'Invalid namespace' }
+        Get-ChBusyReason | Should -Be ''
+        Mock -CommandName Get-CimInstance -MockWith { if ($Namespace -ne 'root\ccm') { throw 'no' }; [pscustomobject]@{ ClientVersion = '1.0' } }
+        Get-ChBusyReason | Should -BeLike '*did not say*'
+    }
+    It 'changes nothing and does not stop the service while busy' {
+        Mock -CommandName Get-ChBusyReason -MockWith { 'a task sequence runs' }
+        Mock -CommandName Get-ItemProperty
+        Mock -CommandName Invoke-CimMethod -MockWith { throw 'no client' }
+        Mock -CommandName Get-ChSetupFile -MockWith { 'C:\ccmsetup.exe' }
+        Mock -CommandName Stop-ChClientService
+        Mock -CommandName Start-Process
+        (Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $false }).Status | Should -Be 'RepairFailed'
+        Should -Invoke -CommandName Stop-ChClientService -Times 0
+        Should -Invoke -CommandName Start-Process -Times 0
+    }
+    It 'does not run a repair that can stop the client while a task sequence runs' {
+        Mock -ModuleName ClientHealth -CommandName Invoke-ClientHealthBlock -MockWith {
+            [pscustomobject]@{ Answer = @([pscustomobject]@{ Reason = 'a task sequence runs'; PSComputerName = $env:COMPUTERNAME }); Error = @{} }
+        }
+        $objCheck = [pscustomobject]@{ Id = 'Busy'; Name = 'Busy'; ColumnTitle = 'Busy'; Kind = 'ScriptBlock'; Available = $true; CanRepair = $true; Retest = $false; StopsClient = $true; Stage = ''
+            Settings = @{}; DetectsProblems = $true; Compare = $null; RepairDescription = ''; ManualAction = ''; Test = { }; Repair = { } }
+        $objRow = Invoke-ClientHealthCheckRun -Check $objCheck -Mode Repair
+        $objRow.Status | Should -Be 'RepairFailed'
+        $objRow.Finding | Should -BeLike 'Nothing was changed: a task sequence runs*'
+    }
+    It 'is checked for each repair that can stop the client' {
+        foreach ($strFile in '05-ConfigMgrClient', '08-SiteAssignment', '14-ClientVersion', '15-ClientDatabase', '16-ClientIdentity') {
+            (Get-TestCheck -File "$strFile.check.ps1").StopsClient | Should -BeTrue -Because $strFile
+        }
     }
 }
 
@@ -530,7 +611,7 @@ Describe 'Copy of the install source' {
     }
     It 'gives a RepairFailed row when the copy fails' {
         Mock -ModuleName ClientHealth -CommandName Copy-Item -MockWith { throw 'disk full' }
-        $objCheck = [pscustomobject]@{ Id = 'Copy'; Name = 'Copy'; ColumnTitle = 'Copy'; Kind = 'ScriptBlock'; Available = $true; CanRepair = $true; Retest = $false; Stage = 'InstallSource'
+        $objCheck = [pscustomobject]@{ Id = 'Copy'; Name = 'Copy'; ColumnTitle = 'Copy'; Kind = 'ScriptBlock'; Available = $true; CanRepair = $true; Retest = $false; StopsClient = $false; Stage = 'InstallSource'
             Settings = @{ InstallSource = $script:strSource; ManagementPoint = 'mp01' }; DetectsProblems = $true; Compare = $null; RepairDescription = ''; ManualAction = ''
             Test = { }; Repair = { throw 'must not run' } }
         $objRow = Invoke-ClientHealthCheckRun -Check $objCheck -Mode Repair 3> $null

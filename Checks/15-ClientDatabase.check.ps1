@@ -21,6 +21,7 @@ $strSetup = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '
         SetupTimeoutMinutes = 45
     }
     Retest = $true
+    StopsClient = $true
     Stage = 'InstallSource'
     RepairDescription = 'Install the client again with ccmsetup.exe /forceinstall. This makes a new local database.'
     ManualAction = 'Set the SMS Provider and the site code, or the install source, in Options. Then scan again.'

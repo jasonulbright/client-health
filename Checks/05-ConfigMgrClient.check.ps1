@@ -136,6 +136,7 @@ Install-ChClient -Settings $Settings -Force
         SetupTimeoutMinutes = 45
     }
     Retest = $true
+    StopsClient = $true
     # The module copies the install source to the computer before the repair.
     Stage = 'InstallSource'
     RepairDescription = 'Start the CcmExec service. Install a missing client, or install a broken client again, with ccmsetup.exe.'

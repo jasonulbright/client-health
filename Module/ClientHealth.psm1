@@ -378,6 +378,8 @@ function Get-ClientHealthCheck {
                 Stage = [string]$hashDef['Stage']
                 # Retest: the repair runs only on a computer where the Test finds the fault again.
                 Retest = [bool]$hashDef['Retest']
+                # StopsClient: the repair can stop CcmExec. It does not run during a task sequence or an installation.
+                StopsClient = [bool]$hashDef['StopsClient']
                 Available = $boolAvailable
                 UnavailableReason = $strUnavailable
                 DefinitionFile = $objFile.FullName
@@ -1500,6 +1502,29 @@ function Invoke-ClientHealthCheckRun {
         }
         if ($listFault.Count -eq 0) { return }
         $arrTarget = @($listFault.ToArray())
+        if (-not $boolLocal) { $arrRun = @($arrTarget) }
+    }
+
+    if (($Mode -ne 'Check') -and $Check.StopsClient) {
+        $strSetup = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '..\Scripts\ClientSetup.ps1') -Raw
+        $sbBusy = [scriptblock]::Create("param([hashtable]`$Settings)`n$strSetup`n[pscustomobject]@{ Reason = [string](Get-ChBusyReason) }")
+        $objBusy = Invoke-ClientHealthBlock -ScriptBlock $sbBusy -Settings $hashSettings -ComputerName $arrRun -Credential $Credential -ThrottleLimit $ThrottleLimit
+        $listFree = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        foreach ($strName in $arrTarget) {
+            $objAnswer = $objBusy.Answer | Where-Object -FilterScript { [string](Get-ClientHealthValue -InputObject $_ -Name 'PSComputerName') -eq $strName } | Select-Object -Last 1
+            if (($null -ne $objAnswer) -and (-not $objAnswer.Reason)) {
+                $listFree.Add($strName)
+                continue
+            }
+            $strBusy = 'it is not known whether an installation runs'
+            $strReason = ''
+            if ($null -ne $objAnswer) { $strBusy = $objAnswer.Reason }
+            if ($objBusy.Error.ContainsKey($strName.ToLowerInvariant())) { $strReason = $objBusy.Error[$strName.ToLowerInvariant()] }
+            New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status 'RepairFailed' -ExitCode $script:ExitCodeFromStatus['RepairFailed'] `
+                -Finding ('Nothing was changed: {0} on the computer. Repair again when it ends.' -f $strBusy) -Local $boolLocal -Reason $strReason
+        }
+        if ($listFree.Count -eq 0) { return }
+        $arrTarget = @($listFree.ToArray())
         if (-not $boolLocal) { $arrRun = @($arrTarget) }
     }
 

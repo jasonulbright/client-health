@@ -23,6 +23,7 @@
         WantedSiteCode = ''
     }
     Retest = $true
+    StopsClient = $true
     RepairDescription = 'Assign the client to the wanted site with the SetAssignedSite method, then restart CcmExec.'
     ManualAction = 'Read LocationServices.log and ClientIDManagerStartup.log, two client log files. Check that the device is in a boundary group with a management point for the site, that the site code is right, and that DNS or Active Directory publishing gives the management point. Assign the site again with the SetAssignedSite method of the SMS_Client class, or reinstall the ConfigMgr client with a site code.'
 

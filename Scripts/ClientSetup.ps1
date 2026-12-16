@@ -19,6 +19,109 @@ function Get-ChSetupFile {
     return ''
 }
 
+function Get-ChInstallLine {
+    # The command line of the last successful installation, or an empty text.
+    $objKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCMSetup' -ErrorAction SilentlyContinue
+    if (($null -eq $objKey) -or ($null -eq $objKey.PSObject.Properties['LastSuccessfulInstallParams'])) { return '' }
+    [string]$objKey.LastSuccessfulInstallParams
+}
+
+function Get-ChKeptSetting {
+    # The parameters and properties of the last installation that a new installation must keep. Only the names that
+    # Microsoft Learn documents are passed on, each with a value of the expected form. Lost has the names of the
+    # settings that cannot be kept.
+    param([string]$Line)
+    $listParameter = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    $listProperty = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    $listLost = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    # These say how that run installed, or setup gets them again. SMSSITECODE has its own rule.
+    $arrNoParameter = @('mp', 'source', 'runservice', 'service', 'noservice', 'forceinstall', 'logon', 'forcereboot', 'retry',
+        'downloadtimeout', 'bitspriority', 'ignoreskipupgrade', 'autoupgrade')
+    # CCMCERTID, CCMHTTPSSTATE and CCMPKICERTOPTIONS are written by setup itself.
+    $arrNoProperty = @('SMSSITECODE', 'CCMCERTID', 'CCMHTTPSSTATE', 'CCMPKICERTOPTIONS', 'PROVISIONTS', 'SMSCONFIGSOURCE',
+        'UPGRADETOLATEST', 'RESETKEYINFORMATION', 'SITEREASSIGN', 'CCMALLOWSILENTREBOOT')
+    $hashForm = @{}
+    foreach ($strName in @('CCMHTTPPORT', 'CCMHTTPSPORT', 'SMSCACHESIZE', 'CCMFIRSTCERT', 'CCMLOGLEVEL', 'CCMLOGMAXSIZE',
+            'CCMLOGMAXHISTORY', 'CCMDEBUGLOGGING', 'CCMEVALINTERVAL', 'CCMEVALHOUR', 'CCMCERTNAMECHECK', 'CCMALWAYSINF', 'MANAGEDINSTALLER')) {
+        $hashForm[$strName] = '^\d{1,10}$'
+    }
+    foreach ($strName in @('CCMENABLELOGGING', 'DISABLESITEOPT', 'DISABLECACHEOPT', 'NOTIFYONLY', 'IGNOREAPPVVERSIONCHECK')) {
+        $hashForm[$strName] = '^(TRUE|FALSE|0|1)$'
+    }
+    foreach ($strName in @('FSP', 'DNSSUFFIX', 'SMSMP', 'SMSMPLIST', 'CCMHOSTNAME', 'AADRESOURCEURI')) {
+        $hashForm[$strName] = '^[A-Za-z0-9._:/;\-]+$'
+    }
+    foreach ($strName in @('AADCLIENTAPPID', 'AADTENANTID')) { $hashForm[$strName] = '^[0-9A-Fa-f\-]{36}$' }
+    foreach ($strName in @('CCMCERTSTORE', 'CCMCERTSEL', 'CCMCERTISSUERS', 'CCMADMINS', 'CCMINSTALLDIR', 'SMSCACHEDIR',
+            'SMSCACHEFLAGS', 'SMSPUBLICROOTKEY')) {
+        $hashForm[$strName] = '^[^"\x00-\x1F]*[^"\x00-\x1F\\]$'
+    }
+    foreach ($objMatch in [regex]::Matches($Line, '(?:[^\s"]|"[^"]*"?)+')) {
+        $strToken = $objMatch.Value -replace '^"(.*)"$', '$1'
+        if (-not $strToken) { continue }
+        if ($strToken -match '^/([A-Za-z]+)(?::(.*))?$') {
+            $strName = $Matches[1]
+            $strValue = ([string]$Matches[2]) -replace '^"(.*)"$', '$1'
+            if ($arrNoParameter -contains $strName) { continue }
+            if ((@('UsePKICert', 'NoCRLCheck', 'AllowMetered') -contains $strName) -and (-not $strValue)) {
+                $listParameter.Add('/{0}' -f $strName)
+            } elseif (($strName -eq 'AlwaysExcludeUpgrade') -and ($strValue -match '^(TRUE|FALSE)$')) {
+                $listParameter.Add(('/{0}:{1}' -f $strName, $strValue))
+            } elseif (($strName -eq 'ExcludeFeatures') -and ($strValue -eq 'ClientUI')) {
+                $listParameter.Add(('/{0}:{1}' -f $strName, $strValue))
+            } elseif (($strName -eq 'skipprereq') -and ($strValue -match '^[A-Za-z0-9._;\-]+$')) {
+                $listParameter.Add(('/{0}:{1}' -f $strName, $strValue))
+            } else {
+                $listLost.Add('/{0}' -f $strName)
+            }
+            continue
+        }
+        if ($strToken -match '^([A-Za-z]+)=(.*)$') {
+            $strName = $Matches[1].ToUpperInvariant()
+            $strValue = $Matches[2] -replace '^"(.*)"$', '$1'
+            if (($arrNoProperty -contains $strName) -or (-not $strValue)) { continue }
+            if (@('CCMINSTALLDIR', 'SMSCACHEDIR') -contains $strName) { $strValue = $strValue.TrimEnd('\') }
+            if ((-not $hashForm.ContainsKey($strName)) -or ($strValue -notmatch $hashForm[$strName])) {
+                $listLost.Add($strName)
+                continue
+            }
+            if ($strValue -notmatch '^[A-Za-z0-9._\\:/\-]+$') { $strValue = '"{0}"' -f $strValue }
+            $listProperty.Add(('{0}={1}' -f $strName, $strValue))
+            continue
+        }
+        if (($strToken -match 'ccmsetup\.exe$') -or ($strToken -eq 'CCMALLOWSILENTREBOOT')) { continue }
+        # An unknown text is not repeated in the message: it can be a part of a secret.
+        $listLost.Add('a text that is not a parameter or a property')
+    }
+    [pscustomobject]@{ Parameter = $listParameter.ToArray(); Property = $listProperty.ToArray(); Lost = @($listLost | Select-Object -Unique) }
+}
+
+function Get-ChBusyReason {
+    # Why CcmExec must not stop now, or an empty text. A stop ends a task sequence or an installation in the middle.
+    if (@(Get-Process -Name 'TSManager', 'TsmBootstrap' -ErrorAction SilentlyContinue).Count -gt 0) { return 'a task sequence runs' }
+    try {
+        # EvaluationState (Microsoft Learn): applications and programs 11 and 12 enforce, software updates 7 installs
+        # and 11 verifies.
+        foreach ($objClass in @(@{ Name = 'CCM_Application'; State = @(11, 12) }, @{ Name = 'CCM_Program'; State = @(11, 12) },
+                @{ Name = 'CCM_SoftwareUpdate'; State = @(7, 11) })) {
+            foreach ($objItem in @(Get-CimInstance -Namespace 'root\ccm\ClientSDK' -ClassName $objClass.Name -ErrorAction Stop)) {
+                if (($null -ne $objItem.PSObject.Properties['EvaluationState']) -and ($objClass.State -contains [int]$objItem.EvaluationState)) {
+                    return 'the client installs software'
+                }
+            }
+        }
+    } catch {
+        # A broken client does not answer and installs nothing. A client that answers must also give these lists.
+        try {
+            $strVersion = [string](Get-CimInstance -Namespace 'root\ccm' -ClassName 'SMS_Client' -ErrorAction Stop).ClientVersion
+        } catch {
+            $strVersion = ''
+        }
+        if ($strVersion) { return 'the client did not say whether it installs software' }
+    }
+    ''
+}
+
 function Get-ChSetupArgument {
     # The command line of ccmsetup. Parameters (with /) come before the client.msi properties.
     param([hashtable]$Settings, [switch]$Force)
@@ -32,9 +135,9 @@ function Get-ChSetupArgument {
         $listArgument.Add(('/source:"{0}"' -f $strSource))
     }
     if ($Force) { $listArgument.Add('/forceinstall') }
-    $objKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCMSetup' -ErrorAction SilentlyContinue
-    $strLast = ''
-    if (($null -ne $objKey) -and ($null -ne $objKey.PSObject.Properties['LastSuccessfulInstallParams'])) { $strLast = [string]$objKey.LastSuccessfulInstallParams }
+    $strLast = Get-ChInstallLine
+    $objKept = Get-ChKeptSetting -Line $strLast
+    foreach ($strParameter in $objKept.Parameter) { $listArgument.Add($strParameter) }
     # A client keeps its assigned site. The site of the SMS Provider is never used: a hierarchy has more than one
     # primary site. Order: the assigned site, the wanted client site, the site of the last installation, AUTO.
     $strSiteCode = ''
@@ -47,12 +150,7 @@ function Get-ChSetupArgument {
     if ((-not $strSiteCode) -and ($strLast -match '\bSMSSITECODE="?([A-Za-z0-9]{3})\b')) { $strSiteCode = $Matches[1] }
     if ($strSiteCode -notmatch '^[A-Za-z0-9]{3}$') { $strSiteCode = 'AUTO' }
     $listArgument.Add(('SMSSITECODE={0}' -f $strSiteCode))
-    # The fallback status point and the DNS suffix of the last installation stay.
-    if ($strLast) {
-        foreach ($objMatch in [regex]::Matches($strLast, '\b(FSP|DNSSUFFIX)="([A-Za-z0-9.\-]+)"')) {
-            $listArgument.Add(('{0}={1}' -f $objMatch.Groups[1].Value, $objMatch.Groups[2].Value))
-        }
-    }
+    foreach ($strProperty in $objKept.Property) { $listArgument.Add($strProperty) }
     return ($listArgument -join ' ')
 }
 
@@ -85,7 +183,16 @@ function Stop-ChClientService {
 function Install-ChClient {
     # Runs ccmsetup and waits for it to end. Returns an object with Status and Message.
     param([hashtable]$Settings, [switch]$Force)
+    # A new installation that drops a setting can cut the client off from its site. Then there is no automatic repair.
+    $arrLost = @((Get-ChKeptSetting -Line (Get-ChInstallLine)).Lost)
     $strArgument = Get-ChSetupArgument -Settings $Settings -Force:$Force
+    if (($strArgument -match 'SMSSITECODE=AUTO\b') -and ($strArgument -match '\bCCMHOSTNAME=')) { $arrLost += 'CCMHOSTNAME without a site code' }
+    if ($arrLost.Count -gt 0) {
+        return [pscustomobject]@{
+            Status = 'RepairFailed'
+            Message = ('Nothing was changed. The last installation has settings that a new installation cannot keep: {0}. Install the client by hand with its settings.' -f ($arrLost -join ', '))
+        }
+    }
     if ($Settings.WhatIf) {
         return [pscustomobject]@{
             Status = 'Issue'
@@ -116,6 +223,13 @@ function Install-ChClient {
     if (Test-Path -LiteralPath $strLog) {
         $arrLine = @(Select-String -LiteralPath $strLog -Pattern $strEnd)
         if ($arrLine.Count -gt 0) { $strBefore = $arrLine[-1].Line }
+    }
+    $strBusy = Get-ChBusyReason
+    if ($strBusy) {
+        return [pscustomobject]@{
+            Status = 'RepairFailed'
+            Message = ('Nothing was changed: {0} on the computer. Repair again when it ends.' -f $strBusy)
+        }
     }
     Stop-ChClientService
     try {

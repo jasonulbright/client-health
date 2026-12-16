@@ -18,6 +18,7 @@
     RepairDescription = 'Stop CcmExec, delete SMSCFG.ini and the certificates of the SMS store, and start CcmExec. The client makes a new identity and registers again. The site can keep the old record.'
 
     Retest = $true
+    StopsClient = $true
 
     Test = {
         param([hashtable]$Settings)
