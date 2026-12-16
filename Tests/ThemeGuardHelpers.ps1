@@ -616,14 +616,35 @@ function Get-FieldLabelViolation {
     }
 }
 
-# The capitalized words of a UI text that sentence case does not permit: a word with one capital and small letters that does
+# True when a UI title is in Title Case: each word starts with a capital letter or a digit, except the small words in the
+# middle. A word of capitals (JSON) and a word with a dot (sms01.example.com) pass. The text may end with dots.
+function Test-TitleCase {
+    param([string]$Text)
+    $strClean = ($Text -replace '\.\.\.$', '').Trim()
+    if ([string]::IsNullOrWhiteSpace($strClean)) { return $true }
+    $arrSmall = @('a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'per', 'by', 'at', 'as', 'but', 'nor', 'with', 'from')
+    $arrWord = @($strClean -split '\s+')
+    for ($intIndex = 0; $intIndex -lt $arrWord.Count; $intIndex++) {
+        $strWord = $arrWord[$intIndex].Trim(',', ':', '(', ')')
+        # A word with no letter and no digit (an arrow, a bullet, a dash) is a symbol and has no case.
+        if (-not $strWord -or $strWord -cnotmatch '[A-Za-z0-9]') { continue }
+        # A version number (v1.2.3) has no case.
+        if ($strWord -cmatch '^v\d[\d.]*$') { continue }
+        $boolEdge = ($intIndex -eq 0 -or $intIndex -eq $arrWord.Count - 1)
+        if (-not $boolEdge -and ($arrSmall -contains $strWord)) { continue }
+        if ($strWord -cnotmatch '^[A-Z0-9#<\[\(]') { return $false }
+    }
+    return $true
+}
+
+# The capitalized words of a sentence that sentence case does not permit: a word with one capital and small letters that does
 # not start a sentence and is not a proper name. A word of capitals (OU, DISM), a name with a capital inside (CcmExec) and a
 # file name (LocationServices.log) pass. A cmdlet name must be on the list. An allowed name is removed from the text first; its case must be exact.
 function Get-TitleCaseWord {
     param([AllowEmptyString()][string]$Text)
     # Proper names, product names and the names of Windows parts.
     $arrName = @(
-        'Add or Remove Programs', 'Orphaned Windows Installer files', 'Active Directory', 'Active Setup', 'AppPackager Suite Launcher', 'AppPackager Suite', 'Client Health', 'Configuration Manager',
+        'Add or Remove Programs', 'Orphaned Windows Installer Files', 'Orphaned Windows Installer files', 'Active Directory', 'Active Setup', 'AppPackager Suite Launcher', 'AppPackager Suite', 'Client Health', 'Configuration Manager',
         'Disk Cleanup', 'Group Policy', 'Jason Ulbright', 'Microsoft Policy Platform', 'Policy Platform', 'Storage Sense',
         'SMS Provider', 'Windows Installer', 'Windows Update', 'Persist content in the client cache', 'Visual C++', 'Registry.pol', 'Run keys', 'Uninstall strings', 'Software Center', 'Invoke-CimMethod', 'Register-DnsClient', 'Resolve-DnsName', 'Test-ComputerSecureChannel',
         'Windows Resource Protection', 'Hyper-V', 'Local CMOS Clock', 'Free-running System Clock', 'VM IC Time', 'All Users', 'Default User',
@@ -633,12 +654,12 @@ function Get-TitleCaseWord {
         'ConfigMgr', 'Microsoft', 'Windows', 'Explorer'
     )
     # A sentence can name a control, a panel, a folder, a setting value or an option of another program. A label cannot.
+    # A sentence names a control with its label, which is in Title Case. It can also name a panel, a folder, a setting value
+    # or an option of another program.
     $arrReference = @(
-        'Set credential', 'Enable actions', 'Dry run', 'Close anyway', 'Persist content in the client cache',
+        'Set Credential', 'Enable Actions', 'Dry Run', 'Close Anyway', 'Persist content in the client cache',
         'Scan', 'Repair', 'Wait', 'Cancel', 'Run', 'Options', 'Actions', 'Automatic', 'Manual', 'Fix'
     )
-    # A format placeholder stands for a value in the middle of a text. It does not start a sentence.
-    # One at the start or after the end of a sentence holds an earlier sentence, so the text after it starts a sentence.
     $strText = $Text -replace '(^|[.!?:]\s+)\{\d+\}\s+', '$1' -replace '\{\d+(,-?\d+)?(:[^}]*)?\}', 'x'
     $boolSentence = ($Text -match '[.!?]\s*$' -or @($Text -split '\s+').Count -ge 6)
     foreach ($strName in $arrName) { $strText = $strText -creplace ('(?<![\w-])' + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
@@ -658,7 +679,7 @@ function Get-TitleCaseWord {
     }
 }
 
-# The titles of a XAML document: button content, tab and column headers, field labels, window
+# The titles of a XAML document that must be in Title Case: button content, tab and column headers, field labels, window
 # titles, check box, radio button and switch text. A binding or a name with a dot stays out.
 function Get-XamlTitle {
     param([string]$Text)
@@ -673,6 +694,8 @@ function Get-XamlTitle {
         elseif ($strName -eq 'MetroWindow' -or $strName -eq 'Window') { $strValue = $objElement.GetAttribute('Title') }
         elseif ($strName -eq 'TextBlock' -and ($objElement.GetAttribute('Style') -match 'FieldLabelStyle|OptLabel' -or $objElement.ParentNode.LocalName -eq 'TabItem.Header')) { $strValue = $objElement.GetAttribute('Text') }
         if ($strValue -and $strValue -notmatch '^\{' -and $strValue -notmatch '^(On|Off)$') { $strValue }
+        $strAuto = $objElement.GetAttribute('AutomationProperties.Name')
+        if ($strAuto -and $strAuto -notmatch '^\{') { $strAuto }
     }
 }
 

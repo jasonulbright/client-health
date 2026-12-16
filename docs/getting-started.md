@@ -4,7 +4,7 @@ This page shows how to install Client Health, check the first computers, and rev
 
 ## What it does
 
-Client Health checks the ConfigMgr client on one computer or on many computers. It runs the checks over WinRM and shows one row for each computer and one column for each check. The scan only reads. A repair changes a computer only when you turn on **Enable actions** and confirm. See [Repair](core/repair.md).
+Client Health checks the ConfigMgr client on one computer or on many computers. It runs the checks over WinRM and shows one row for each computer and one column for each check. The scan only reads. A repair changes a computer only when you turn on **Enable Actions** and confirm. See [Repair](core/repair.md).
 
 ## When to use it
 
@@ -29,13 +29,13 @@ The tool needs no ConfigMgr console and no connection to a site. The window conn
 3. Open Windows PowerShell and go to the folder.
 4. Run `.\start-clienthealth.ps1`.
 
-The window opens on the Computers view. The target type is **This computer**.
+The window opens on the Computers view. The target type is **This Computer**.
 
 ![The Computers view at the first start](images/start-first-run.png)
 
 ### Check the first computers
 
-1. In the **Targets** list, select **Computer names**. See [Targets](core/targets.md) for the other types.
+1. In the **Targets** list, select **Computer Names**. See [Targets](core/targets.md) for the other types.
 
    ![The list of target types](images/targets-type-list.png)
 
@@ -66,8 +66,8 @@ Select **Options** in the sidebar to enter a site code and an SMS Provider. Both
 
 | Setting | Default | Where |
 |---|---|---|
-| Target type | This computer | Computers view |
-| Computers at the same time | 32 | Checks view |
+| Target type | This Computer | Computers view |
+| Computers at the Same Time | 32 | Checks view |
 | Theme | Dark | Sidebar |
 
 ## Limits
@@ -79,7 +79,7 @@ Select **Options** in the sidebar to enter a site code and an SMS Provider. Both
 
 | Message | Cause | Fix |
 |---|---|---|
-| Enter one or more computer names. | The target type is Computer names and the box is empty. | Enter at least one name. |
+| Enter one or more computer names. | The target type is Computer Names and the box is empty. | Enter at least one name. |
 | WinRM did not answer. The log file has the reason. | The computer is off, or WinRM is not on. | See [Troubleshooting](troubleshooting.md). |
 
 ## Links

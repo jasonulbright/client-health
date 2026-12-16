@@ -1,4 +1,4 @@
-# Check definition of the ScriptBlock kind: the ConfigMgr client cache (ccmcache).
+# Check definition of the ScriptBlock kind: the ConfigMgr Client Cache (ccmcache).
 # The cache calls are the documented ones of the ConfigMgr client:
 # the client's UIResource.UIResourceMgr COM object, ContentSize in KB, and the
 # PERSIST_IN_CACHE flag (0x200) that keeps content such as VPN clients in the cache.
@@ -6,8 +6,8 @@
 # use or downloading stays.
 @{
     Id = 'CcmCache'
-    Name = 'ConfigMgr client cache'
-    ColumnTitle = 'Client cache'
+    Name = 'ConfigMgr Client Cache'
+    ColumnTitle = 'Client Cache'
     Description = 'Counts the items in the ConfigMgr client cache (ccmcache) and their size, and finds a cache that is too full or holds too much content that can be removed.'
     Kind = 'ScriptBlock'
     Default = $true

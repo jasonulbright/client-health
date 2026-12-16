@@ -44,7 +44,7 @@ Select **About** in the list of pages.
 | Field | Rule | Default |
 |---|---|---|
 | SMS Provider (FQDN) | A computer name or a fully qualified domain name. Optional. | Empty |
-| Site code | Three letters or digits. Optional. | Empty |
+| Site Code | Three letters or digits. Optional. | Empty |
 
 When you choose a site in the AppPackager Suite Launcher, the site code is read only. Change the site in the launcher, then restart the tool.
 

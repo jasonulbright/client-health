@@ -1,6 +1,6 @@
 # Client Health documentation
 
-Client Health checks the ConfigMgr client, and the Windows parts that it needs, on one computer or on many computers. It has 21 checks. A scan runs 20 of them by default. It works over WinRM and shows the result as a matrix: one row for each computer and one column for each check. The scan only reads. A repair changes a computer only when **Enable actions** is on, after a confirmation. This page links every page of the documentation.
+Client Health checks the ConfigMgr client, and the Windows parts that it needs, on one computer or on many computers. It has 21 checks. A scan runs 20 of them by default. It works over WinRM and shows the result as a matrix: one row for each computer and one column for each check. The scan only reads. A repair changes a computer only when **Enable Actions** is on, after a confirmation. This page links every page of the documentation.
 
 ## Start
 
@@ -11,8 +11,8 @@ Client Health checks the ConfigMgr client, and the Windows parts that it needs, 
 - [Targets](core/targets.md): the target types, the names, a list file, a group, an OU and the alternate credential.
 - [Computers](core/computers.md): the scan, the matrix, the filter and the result of a computer that does not answer.
 - [Checks](core/checks.md): choose the checks, set the number of computers at the same time, reload the check files.
-- [Repair](core/repair.md): Enable actions, the dry run, the confirmation, the result notice and the action log.
-- [Export](core/export.md): Export report, with the CSV files and the HTML report.
+- [Repair](core/repair.md): Enable Actions, the dry run, the confirmation, the result notice and the action log.
+- [Export](core/export.md): Export Report, with the CSV files and the HTML report.
 - [Options dialog](core/options.md): the SMS Provider, the site code and About.
 - [Command line](core/command-line.md): `Invoke-ClientHealth.ps1`, its parameters, its exit codes and the SYSTEM use.
 
@@ -43,7 +43,7 @@ The images in `docs/images` come from one command. Run it on a computer with Pow
 
 The credential script sets `$LabCredential`. Keep it outside the repository. `-Device` and `-SecondDevice` are the two computers that the capture scans. `-UnreachableDevice` names a computer that does not exist, for the image of a computer that does not answer. The default is `no-such-device`. The steps are in `tools/guide-capture/steps-guide.ps1`.
 
-The capture only scans and does dry runs. It turns on **Enable actions** for the images of the repair, but it chooses **Dry run** or **Cancel** in the confirmation. It never chooses **Run**, so it repairs no computer.
+The capture only scans and does dry runs. It turns on **Enable Actions** for the images of the repair, but it chooses **Dry Run** or **Cancel** in the confirmation. It never chooses **Run**, so it repairs no computer.
 
 Every image that `README.md` shows is a file of `docs/images`. A README image that is only a copy of a capture image goes in `tools/guide-capture/readme-images.json` (README path to `docs/images` file). After a capture, run `tools/guide-capture/Sync-ReadmeImages.ps1` to copy the images over the README copies. `Tests/Readme.Images.Guard.Tests.ps1` checks that every README image is current.
 

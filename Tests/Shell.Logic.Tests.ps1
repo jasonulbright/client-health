@@ -12,7 +12,7 @@ BeforeAll {
     Import-Module (Join-Path $script:AppRoot 'Lib\SuiteCommon\SuiteCommon.psm1') -Force -DisableNameChecking
     $script:ShellPath = Join-Path $script:AppRoot 'start-clienthealth.ps1'
     $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
-    $wanted = 'Get-ChPreferences', 'Save-ChPreferences', 'Get-CellText', 'ConvertTo-ComputerNameList',
+    $wanted = 'Get-ChPreferences', 'Save-ChPreferences', 'ConvertTo-TitleCaseText', 'Get-CellText', 'ConvertTo-ComputerNameList',
         'Get-ThrottleValue', 'Get-TargetControlState', 'Get-TargetSetting', 'Get-FilterExpression', 'Get-DetailText',
         'Get-CheckRepairText', 'Get-CheckDescriptionText', 'Test-RepairReady', 'Test-DryRunReady', 'Get-ConfirmCountText',
         'Get-CloseWarningText', 'New-ActionId', 'Resolve-ClientHealthActionLogPath', 'New-ActionRecord',
@@ -60,7 +60,7 @@ Describe 'Preferences' {
         $p.SiteCode | Should -Be ''
     }
 
-    It 'does not save the Enable actions switch' {
+    It 'does not save the Enable Actions switch' {
         Save-ChPreferences -Prefs @{ DarkMode = $true }
         (Get-Content -LiteralPath $global:PrefsPath -Raw) | Should -Not -Match 'Action'
     }
@@ -68,6 +68,20 @@ Describe 'Preferences' {
     It 'stores no credential key in the defaults' {
         $p = Get-ChPreferences
         ($p.Keys -join ',') | Should -Not -Match 'Password|Credential|Secret'
+    }
+}
+
+Describe 'ConvertTo-TitleCaseText' {
+    It 'turns "<Text>" into "<Expected>"' -ForEach @(
+        @{ Text = 'action result'; Expected = 'Action Result' }
+        @{ Text = 'dry run'; Expected = 'Dry Run' }
+        @{ Text = 'add to collection'; Expected = 'Add to Collection' }
+        @{ Text = 'corrupt-inventory report'; Expected = 'Corrupt-Inventory Report' }
+        @{ Text = '32-bit mode'; Expected = '32-bit Mode' }
+        @{ Text = 'Already Fine'; Expected = 'Already Fine' }
+        @{ Text = ''; Expected = '' }
+    ) {
+        ConvertTo-TitleCaseText -Text $Text | Should -Be $Expected
     }
 }
 
@@ -111,10 +125,10 @@ Describe 'Target parsing helpers' {
     }
 
     It 'turns on the boxes that the kind "<Kind>" needs' -ForEach @(
-        @{ Kind = 'This computer'; Text = $false; Browse = $false; ChildOUs = $false; Server = $false }
-        @{ Kind = 'Computer names'; Text = $true; Browse = $false; ChildOUs = $false; Server = $false }
-        @{ Kind = 'List file'; Text = $true; Browse = $true; ChildOUs = $false; Server = $false }
-        @{ Kind = 'AD group'; Text = $true; Browse = $false; ChildOUs = $false; Server = $true }
+        @{ Kind = 'This Computer'; Text = $false; Browse = $false; ChildOUs = $false; Server = $false }
+        @{ Kind = 'Computer Names'; Text = $true; Browse = $false; ChildOUs = $false; Server = $false }
+        @{ Kind = 'List File'; Text = $true; Browse = $true; ChildOUs = $false; Server = $false }
+        @{ Kind = 'AD Group'; Text = $true; Browse = $false; ChildOUs = $false; Server = $true }
         @{ Kind = 'OU'; Text = $true; Browse = $false; ChildOUs = $true; Server = $true }
     ) {
         $s = Get-TargetControlState -Kind $Kind
@@ -125,19 +139,19 @@ Describe 'Target parsing helpers' {
     }
 
     It 'accepts this computer with no name' {
-        $r = Get-TargetSetting -Kind 'This computer'
+        $r = Get-TargetSetting -Kind 'This Computer'
         $r.IsValid | Should -BeTrue
         $r.Target.ContainsKey('ComputerName') | Should -BeFalse
     }
 
-    It 'asks for a name when the kind is Computer names and the text is empty' {
-        $r = Get-TargetSetting -Kind 'Computer names' -Text ' '
+    It 'asks for a name when the kind is Computer Names and the text is empty' {
+        $r = Get-TargetSetting -Kind 'Computer Names' -Text ' '
         $r.IsValid | Should -BeFalse
         $r.Message | Should -Be 'Enter one or more computer names.'
     }
 
     It 'passes the names to the engine arguments' {
-        $r = Get-TargetSetting -Kind 'Computer names' -Text 'PC01 PC02'
+        $r = Get-TargetSetting -Kind 'Computer Names' -Text 'PC01 PC02'
         $r.IsValid | Should -BeTrue
         ($r.Target['ComputerName'] -join ',') | Should -Be 'PC01,PC02'
     }
@@ -145,28 +159,28 @@ Describe 'Target parsing helpers' {
     It 'checks that a list file exists' {
         $file = Join-Path $script:TempRoot 'list.txt'
         Set-Content -LiteralPath $file -Value 'PC01' -Encoding ASCII
-        (Get-TargetSetting -Kind 'List file' -Text $file).Target['ListPath'] | Should -Be $file
-        (Get-TargetSetting -Kind 'List file' -Text (Join-Path $script:TempRoot 'none.txt')).IsValid | Should -BeFalse
+        (Get-TargetSetting -Kind 'List File' -Text $file).Target['ListPath'] | Should -Be $file
+        (Get-TargetSetting -Kind 'List File' -Text (Join-Path $script:TempRoot 'none.txt')).IsValid | Should -BeFalse
     }
 
     It 'sets the search scope of an OU from the child OU box' {
         (Get-TargetSetting -Kind 'OU' -Text 'OU=A,DC=x,DC=y' -ChildOUs $true).Target['SearchScope'] | Should -Be 'Subtree'
         (Get-TargetSetting -Kind 'OU' -Text 'OU=A,DC=x,DC=y' -ChildOUs $false).Target['SearchScope'] | Should -Be 'OneLevel'
         (Get-TargetSetting -Kind 'OU' -Text '').IsValid | Should -BeFalse
-        (Get-TargetSetting -Kind 'AD group' -Text '').IsValid | Should -BeFalse
+        (Get-TargetSetting -Kind 'AD Group' -Text '').IsValid | Should -BeFalse
     }
 
     It 'needs the alternate credential when the box is ticked' {
-        $r = Get-TargetSetting -Kind 'This computer' -UseAlternate $true
+        $r = Get-TargetSetting -Kind 'This Computer' -UseAlternate $true
         $r.IsValid | Should -BeFalse
-        $r.Message | Should -Match 'Set credential'
+        $r.Message | Should -Match 'Set Credential'
     }
 
     It 'carries the alternate credential only in memory' {
         $secure = New-Object -TypeName System.Security.SecureString
         foreach ($ch in 'x1y2z3'.ToCharArray()) { $secure.AppendChar($ch) }
         $cred = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList 'lab\user', $secure
-        $r = Get-TargetSetting -Kind 'This computer' -UseAlternate $true -Credential $cred
+        $r = Get-TargetSetting -Kind 'This Computer' -UseAlternate $true -Credential $cred
         $r.IsValid | Should -BeTrue
         $r.Target['Credential'] | Should -Be $cred
     }
@@ -212,7 +226,7 @@ Describe 'Detail and check texts' {
     }
 }
 
-Describe 'Enable actions gate' {
+Describe 'Enable Actions gate' {
     It 'allows a repair only with the switch on, an idle window and a ticked computer' {
         Test-RepairReady -ActionsEnabled $true -IsBusy $false -TickedCount 1 | Should -BeTrue
         Test-RepairReady -ActionsEnabled $false -IsBusy $false -TickedCount 1 | Should -BeFalse

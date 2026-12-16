@@ -44,7 +44,7 @@ $script:MainMeasureScript = {
         if (@($Arguments.Rows[$grid]).Count -gt 0) { $g.SelectedIndex = 0 }
     }
     # The target box gets its items, as the shell gives them at start, so the items of the box are measured too.
-    $w.FindName('cmbTarget').ItemsSource = @('This computer', 'Computer names', 'List file', 'AD group', 'OU')
+    $w.FindName('cmbTarget').ItemsSource = @('This Computer', 'Computer Names', 'List File', 'AD Group', 'OU')
     $w.FindName('cmbTarget').SelectedIndex = 0
     # Entered text, so the contrast of the input text is measured too.
     $w.FindName('txtTarget').Text = 'computer-a, computer-b'

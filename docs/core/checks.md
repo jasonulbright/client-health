@@ -8,7 +8,7 @@ The grid lists every check in the `Checks` folder of the tool. A scan runs the c
 
 ## When to use it
 
-Use it to run only some checks, for example only **Low disk space**, or to run a check that is off by default.
+Use it to run only some checks, for example only **Low Disk Space**, or to run a check that is off by default.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ If no check is ticked, **Scan** shows a message and does nothing.
 
 ### Set the number of computers at the same time
 
-1. Enter a number from 1 to 256 in **Computers at the same time**. The default is 32.
+1. Enter a number from 1 to 256 in **Computers at the Same Time**. The default is 32.
 2. Select **Scan**. The tool saves the number.
 
 An entry that is not a number from 1 to 256 becomes 32.
@@ -58,7 +58,7 @@ The check settings, for example the number of days for the inventory age, are no
 ## Limits
 
 - The window runs the ticked checks. It does not change the setting of a check. Use the command line parameter `-CheckParameter` for that. See [Command line](command-line.md).
-- The check **Windows Update components reset** is on demand. It is not ticked by default. When you tick it, a scan shows only the plan. See [Repair](repair.md).
+- The check **Windows Update Components Reset** is on demand. It is not ticked by default. When you tick it, a scan shows only the plan. See [Repair](repair.md).
 
 ## Troubleshooting
 

@@ -193,7 +193,7 @@ Describe 'Action confirmation' -Skip:(-not $script:WindowGuard.Allowed) {
         $m = Invoke-WpfSta -Arguments @{ Config = $script:AppConfig; Xaml = $script:DialogXaml[1]; Dark = $Dark } -Script $script:ActionDialogMeasureScript
         $m.Text.Count | Should -BeGreaterThan 2
         $m.Interactive.Count | Should -Be 3
-        $m.ButtonStates.Count | Should -Be 3 -Because 'Run, Dry run and Cancel are probed in the hover, focus and pressed state'
+        $m.ButtonStates.Count | Should -Be 3 -Because 'Run, Dry Run and Cancel are probed in the hover, focus and pressed state'
         $m.Clipped | ForEach-Object { '{0}: needs {1}px, has {2}px' -f $_.Text, $_.Needed, $_.Actual } | Should -BeNullOrEmpty
         $m.Offscreen | ForEach-Object { '{0} at {1},{2}' -f $_.Name, $_.X, $_.Y } | Should -BeNullOrEmpty
         $arrViolation = @(Get-ContrastViolation -Views @($m))
@@ -260,7 +260,7 @@ Describe 'Selected rows, combo box items and button states <Theme>' -ForEach @(@
 
     It 'applies the hover, focus and pressed state to every button of the <View> view and keeps the contrast' -ForEach $script:ViewCases {
         $m = ($script:Measured['{0}|{1}' -f $Theme, $script:Design.Key] | Where-Object View -eq $View)
-        # The two sidebar buttons, Options, Open log file and the buttons of the view are probed.
+        # The two sidebar buttons, Options, Open Log File and the buttons of the view are probed.
         $m.ButtonStates.Count | Should -BeGreaterThan 5
         foreach ($r in $m.ButtonStates) {
             $r.Parts | Should -BeTrue -Because ('{0} has the template parts Bd and a content presenter' -f $r.Name)

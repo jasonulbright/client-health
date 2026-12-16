@@ -7,11 +7,11 @@ This page lists every setting with its default and where the tool stores it.
 | Setting | Default | Where | Stored |
 |---|---|---|---|
 | Dark theme | On | Sidebar switch | At each change |
-| Computers at the same time (`ThrottleLimit`) | 32 | Checks view | At each scan |
-| Domain controller (`Server`) | Empty | Computers view | At each scan |
+| Computers at the Same Time (`ThrottleLimit`) | 32 | Checks view | At each scan |
+| Domain Controller (`Server`) | Empty | Computers view | At each scan |
 | Site code (`SiteCode`) | Empty | Options dialog | When you select OK |
 | SMS Provider (`SMSProvider`) | Empty | Options dialog | When you select OK |
-| Enable actions | Off | Sidebar switch | Never. It is off at each start. |
+| Enable Actions | Off | Sidebar switch | Never. It is off at each start. |
 | Active view | Computers | Sidebar | When you close the tool |
 
 The window stores the first five settings in `ClientHealth.prefs.json` and the active view in `ClientHealth.windowstate.json`. With a site chosen in the AppPackager Suite Launcher, the site code and the SMS Provider go to the settings of that site. Without a site, the environment variables `SUITE_CM_SITECODE` and `SUITE_CM_PROVIDER` fill an empty site code or SMS Provider.

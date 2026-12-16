@@ -1,5 +1,5 @@
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.1.0' }
-# Window test for the case of the grid column headers (sentence case). The main window is opened off screen in both themes, every
+# Window test for the case of the grid column headers (Title Case). The main window is opened off screen in both themes, every
 # view is shown, and the text that each column header draws is read from the visual tree. The text on screen must equal the Header
 # text of the column: MahApps draws column headers in capitals unless the header style removes it, and the guard test of the XAML
 # cannot see that.

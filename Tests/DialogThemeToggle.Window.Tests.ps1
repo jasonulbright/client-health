@@ -41,7 +41,7 @@ Describe 'Theme toggle with an open non-modal dialog' -Skip:(-not $script:Window
             try {
                 $owner = Open-TestWindow -XamlPath (Join-Path $Root $Arguments.Config.Xaml) -Dark $Arguments.FromDark -Width $Arguments.W -Height $Arguments.H
                 Initialize-ShellTheme -Window $owner -Dark $Arguments.FromDark -Views $Arguments.Config.Views -OptionsButtonName $Arguments.Config.OptionsButton -LogLabelName $Arguments.Config.LogLabel -ActiveView $Arguments.Config.Views[0].Name
-                [xml]$x = '<Controls:MetroWindow xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro" Title="Action result" Width="360" Height="160"><Grid><TextBlock Text="Done"/></Grid></Controls:MetroWindow>'
+                [xml]$x = '<Controls:MetroWindow xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro" Title="Action Result" Width="360" Height="160"><Grid><TextBlock Text="Done"/></Grid></Controls:MetroWindow>'
                 $dlg = [System.Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $x))
                 $dlg.Owner = $owner
                 $dlg.WindowStartupLocation = 'Manual'; $dlg.Left = 120; $dlg.Top = 120; $dlg.ShowInTaskbar = $false

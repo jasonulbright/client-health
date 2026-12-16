@@ -1,6 +1,6 @@
 # Export
 
-**Export report** saves the result of the last scan to files.
+**Export Report** saves the result of the last scan to files.
 
 ## What it does
 
@@ -19,12 +19,12 @@ A scan. Before the first scan, the button is off.
 ### Export a scan
 
 1. Select **Scan** and wait for the end.
-2. Select **Export report**.
+2. Select **Export Report**.
 3. In the **Save As** dialog, keep the name `ClientHealth-<yyyyMMdd-HHmmss>` or enter another. The dialog opens in the `Documents\ClientHealth` folder.
 4. Choose the type. **HTML and CSV report** writes all three files. **CSV only** writes the two CSV files.
 5. Select **Save**. The log and the status bar show the paths.
 
-![The Save As dialog of Export report](../images/export-save-dialog.png)
+![The Save As dialog of Export Report](../images/export-save-dialog.png)
 
 ![The log after the export](../images/exported.png)
 

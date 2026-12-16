@@ -8,7 +8,7 @@ This page lists every folder and file that the tool writes.
 |---|---|
 | `ClientHealth.prefs.json` | The settings: DarkMode, SiteCode, SMSProvider, ThrottleLimit and Server. |
 | `ClientHealth.windowstate.json` | The active view and the size and position of the window. |
-| `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open log file** opens it. |
+| `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open Log File** opens it. |
 | `Logs\ClientHealth-startup-<yyyyMMdd-HHmmss>.txt` | The transcript of the start of the tool. |
 | `Logs\ClientHealth-crash-<yyyyMMdd-HHmmss>.txt` | The error of an unhandled exception. It is written only when one occurs. |
 
@@ -52,10 +52,10 @@ A report has the name `ClientHealth-<yyyyMMdd-HHmmss>` and the extensions `.csv`
 
 | Path | Written by |
 |---|---|
-| `C:\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer files. |
-| A JSON backup next to the log of the script | The repair of Unquoted program paths. |
+| `C:\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer Files. |
+| A JSON backup next to the log of the script | The repair of Unquoted Program Paths. |
 | A backup of `Registry.pol` | The repair of Group Policy Registry.pol. |
-| A backup of the WMI repository | The repair of the WMI repository. |
+| A backup of the WMI repository | The repair of the WMI Repository. |
 | A temporary folder in `%windir%\Temp`, removed at the end | The scripts that the tool copies to the computer. |
 | `%windir%\CCM\Logs`, or `%windir%\Logs\WindowsRepair` when that folder does not exist | The logs of the repair scripts, on each target computer. |
 

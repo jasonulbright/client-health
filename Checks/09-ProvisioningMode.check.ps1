@@ -1,5 +1,5 @@
 # Check definition of the ScriptBlock kind: a ConfigMgr client that is stuck in provisioning mode.
-# Source: Microsoft Learn, "Provisioning mode" (Configuration Manager OS deployment).
+# Source: Microsoft Learn, "Provisioning Mode" (Configuration Manager OS deployment).
 # During an OS deployment task sequence the client is in provisioning mode and does not process
 # policy. If the task sequence fails, the client can stay in this mode. The state is the value
 # ProvisioningMode (true or false) of HKLM\SOFTWARE\Microsoft\CCM\CcmExec, and the time of the start
@@ -9,7 +9,7 @@
 # registry value alone does not take the client out of the mode, so this check never writes it.
 @{
     Id = 'ProvisioningMode'
-    Name = 'Provisioning mode'
+    Name = 'Provisioning Mode'
     ColumnTitle = 'Provisioning'
     Description = 'Finds a ConfigMgr client that is in provisioning mode for longer than a task sequence needs, so that it does not process policy.'
     Kind = 'ScriptBlock'

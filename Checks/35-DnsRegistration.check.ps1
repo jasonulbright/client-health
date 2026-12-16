@@ -1,4 +1,4 @@
-# Check definition of the ScriptBlock kind: the DNS registration of the computer.
+# Check definition of the ScriptBlock kind: the DNS Registration of the computer.
 # Source: Microsoft Learn, "Dynamic update" and "ipconfig". A Windows computer registers a host (A)
 # record for the addresses of its network connections under its full computer name. This check asks
 # DNS for that name (Resolve-DnsName -DnsOnly, record type A, so no hosts file, LLMNR or NetBIOS
@@ -7,7 +7,7 @@
 # not the right command for a DHCP client (it can block the DHCP server from updating the record).
 @{
     Id = 'DnsRegistration'
-    Name = 'DNS registration'
+    Name = 'DNS Registration'
     ColumnTitle = 'DNS'
     Description = 'Checks that the DNS host name of the computer resolves to an IP address that the computer owns.'
     Kind = 'ScriptBlock'

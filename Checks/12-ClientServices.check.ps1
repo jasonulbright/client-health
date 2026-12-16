@@ -9,10 +9,10 @@
 # The rule of the check: a service must exist, must not be Disabled, must have the start type that
 # its list asks for, and must run when its start type is Automatic. Win32_Service shows a service
 # that starts on a trigger (wuauserv, LanmanServer) as Manual and a delayed start as Auto.
-# CcmExec has its own check (ConfigMgr client service).
+# CcmExec has its own check (ConfigMgr Client Service).
 @{
     Id = 'ClientServices'
-    Name = 'Client services'
+    Name = 'Client Services'
     ColumnTitle = 'Services'
     Description = 'Checks that the Windows services that the ConfigMgr client needs exist, are not disabled, and run when they start automatically.'
     Kind = 'ScriptBlock'

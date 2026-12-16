@@ -20,7 +20,7 @@ The tool opens a WinRM session to each computer. An account that is not a local 
 
 ## Alternate credential
 
-Tick **Alternate credential** and select **Set credential** to use another account. The tool keeps the credential in memory only and writes no password to a file. On the command line, use `-Credential` or `-PromptCredential`.
+Tick **Alternate Credential** and select **Set Credential** to use another account. The tool keeps the credential in memory only and writes no password to a file. On the command line, use `-Credential` or `-PromptCredential`.
 
 ## Run under SYSTEM
 

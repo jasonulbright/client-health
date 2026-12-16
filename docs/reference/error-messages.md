@@ -1,17 +1,17 @@
 # Error messages
 
-This page lists the messages of the window with their cause and fix. The window shows a fixed text. The reason of a failure goes to the log file. Select **Open log file** to see it.
+This page lists the messages of the window with their cause and fix. The window shows a fixed text. The reason of a failure goes to the log file. Select **Open Log File** to see it.
 
 ## Targets
 
 | Message (title) | Cause | Fix |
 |---|---|---|
-| Enter one or more computer names. (Targets) | The target type is Computer names and the box is empty. | Enter at least one name. |
+| Enter one or more computer names. (Targets) | The target type is Computer Names and the box is empty. | Enter at least one name. |
 | Select a list file that exists. | The list file path is empty or the file is missing. | Select **Browse** and choose the file. |
-| Enter the name or the distinguished name of the AD group. | The AD group box is empty. | Enter the group. |
+| Enter the name or the distinguished name of the AD group. | The AD Group box is empty. | Enter the group. |
 | Enter the distinguished name of the OU, for example OU=Workstations,DC=contoso,DC=com. | The OU box is empty. | Enter the distinguished name of the OU. |
-| Select Set credential to give the alternate credential, or clear the box. | **Alternate credential** is ticked and no credential is set. | Select **Set credential**, or clear the box. |
-| The target source returned no computer. Check the target. | The file, the group or the OU holds no computer. | Check the entry and the **Domain controller** box. |
+| Select Set Credential to give the alternate credential, or clear the box. | **Alternate Credential** is ticked and no credential is set. | Select **Set Credential**, or clear the box. |
+| The target source returned no computer. Check the target. | The file, the group or the OU holds no computer. | Check the entry and the **Domain Controller** box. |
 
 ## Checks
 
@@ -23,7 +23,7 @@ This page lists the messages of the window with their cause and fix. The window 
 
 | Message (title) | Cause | Fix |
 |---|---|---|
-| The run stopped. The log file has the reason. (Scan, Repair failed) | The work failed before it ended. | Select **Open log file** and look at the last lines. |
+| The run stopped. The log file has the reason. (Scan, Repair Failed) | The work failed before it ended. | Select **Open Log File** and look at the last lines. |
 | WinRM did not answer. The log file has the reason. (a matrix row) | The computer did not answer over WinRM. | See [Troubleshooting](../troubleshooting.md). |
 | The account is not an administrator on this computer. Most checks return NotRun. (a matrix row) | The account has no local administrator rights. | Use an account with these rights. |
 | The action log could not be written. The log file has the reason. | The tool cannot write `ClientHealth-actions.log`. | Make the folder writable. See [Files and logs](files-and-logs.md). |

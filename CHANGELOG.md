@@ -6,7 +6,7 @@ All notable changes to Client Health are documented in this file.
 
 ### Fixed
 
-- Write all window text, check names and column titles in sentence case.
+- Write every check name and column title in Title Case.
 - Wrap the Description and Repair text of the Checks grid, and use the full width of the window.
 - Write the correct singular or plural after a count, for example "1 computer".
 - Name the Windows Update column "Update reset". It was "WSUS Cache".
