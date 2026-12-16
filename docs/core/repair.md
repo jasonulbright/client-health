@@ -42,7 +42,7 @@ The matrix shows the result of the dry run. The row keeps its finding, because a
 
 1. Tick the computers.
 2. Select **Repair**.
-3. In the **Confirm Action** dialog, check the number of computers and the names of the first five. Select **Run** to repair, **Dry Run** to do a dry run, or **Cancel**. **Cancel** is the default.
+3. In the **Confirm Action** dialog, check the number of computers, the names of the first five, and the list of repairs. Select **Run** to repair, **Dry Run** to do a dry run, or **Cancel**. **Cancel** is the default.
 
    ![The Confirm Action dialog](../images/repair-confirm-dialog.png)
 
@@ -79,7 +79,7 @@ Each repair and each dry run writes lines to `ClientHealth-actions.log`. The fie
 | Enable Actions | Off at each start. Needed for **Repair**. Not needed for **Dry Run**. |
 | Dry Run | Calls the repair with `-WhatIf`. Nothing changes. A repair script that does not support `-WhatIf` runs its check instead. |
 | Cancel (progress bar) | Stops before the next check. A repair that runs now is not cut off. |
-| Confirm Action | Shows the number of computers and the names of the first five. |
+| Confirm Action | Shows the number of computers, the names of the first five, and the list of repairs. |
 
 What each repair does is in [Reference: checks](../reference/checks.md). A check with "Manual:" in the Repair column has no repair. The text says what to do by hand.
 

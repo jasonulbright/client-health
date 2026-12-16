@@ -26,7 +26,6 @@ Use an account that is a local administrator on the computer, or set an alternat
 The check could not run. The finding says why. Common causes:
 
 - The account has no local administrator rights.
-- The computer has no ConfigMgr client. The check **ConfigMgr Client Service** returns Not run when the service is not installed.
 - The check needs a part that the computer lacks, for example **DNS Registration** needs a DNS domain and an IPv4 address.
 - Both limits of **Low Disk Space** are 0.
 

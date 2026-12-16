@@ -35,6 +35,8 @@ This page lists the messages of the window with their cause and fix. The window 
 | The report was not written. Check the folder and the file name. The log file has the reason. (Export) | The tool cannot write the file. | Choose a folder that your account can write to. |
 | The site code has three letters or digits. (Client Health) | The site code is not valid. | Enter three letters or digits. |
 | The SMS Provider is a computer name or a fully qualified domain name. (Client Health) | The SMS Provider is not valid. | Enter a name. |
+| The client version has four numbers, for example 5.00.9999.1000. (Client Health) | The client version is not valid. | Enter four numbers, or clear the field. |
+| The wanted client site has three letters or digits. (Client Health) | The wanted client site is not valid. | Enter three letters or digits, or clear the field. |
 | The log file cannot be opened with the default program of Windows. (log) | No program opens `.log` files. | Open the file in a text editor. |
 
 ## Links
