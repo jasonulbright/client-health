@@ -21,7 +21,7 @@ None.
 1. Select **Options** in the sidebar.
 2. On the **Connection** page, enter the SMS Provider as a computer name or a fully qualified domain name, for example `cm01.contoso.com`.
 3. Enter the site code, three letters or digits, for example `ABC`.
-4. Optional: enter **Client Install Source** and **Client Version**. Leave them empty to use the values of the site.
+4. Optional: enter **Client Install Source** and **Client Version**. Leave them empty to use the values of the site. Enter **Wanted Client Site** only when the clients must be on that site.
 5. Select **OK**. The footer shows the site code and the SMS Provider. Select the footer to open the dialog again.
 
 ![The Connection page of the Options dialog](../images/options-connection.png)
@@ -48,6 +48,7 @@ Select **About** in the list of pages.
 | Site Code | Three letters or digits. Optional. | Empty |
 | Client Install Source | A folder that has `ccmsetup.exe`. Optional. | Empty: the Client folder of the site server |
 | Client Version | Four numbers with dots. Optional. | Empty: the client version of the site |
+| Wanted Client Site | Three letters or digits. Optional. | Empty: each client keeps its assigned site |
 
 When you choose a site in the AppPackager Suite Launcher, the site code is read only. Change the site in the launcher, then restart the tool.
 

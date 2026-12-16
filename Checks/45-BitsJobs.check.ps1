@@ -16,6 +16,7 @@
     Settings = @{
         MinAgeHours = 24
     }
+    Retest = $true
     RepairDescription = 'Cancel the stuck jobs. The program that made a job can make it again.'
 
     Test = {

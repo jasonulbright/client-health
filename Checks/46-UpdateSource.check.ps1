@@ -13,8 +13,29 @@ function Get-ChPolicyValue {
     $objKey.PSObject.Properties[$Name].Value
 }
 
+function Get-ChOtherAuthority {
+    # The reason why ConfigMgr does not own the Windows Update source, or an empty text. With co-management, the workload
+    # "Windows Update policies" (bit 16 of the capabilities: 8197 ConfigMgr, 8213 Intune) can be with Intune while the
+    # software update client setting stays on. The client policy CCM_CoMgmt_Configuration has the capabilities.
+    try {
+        $arrFlag = @(Get-CimInstance -Namespace 'root\ccm\Policy\Machine\ActualConfig' -ClassName 'CCM_CoMgmt_Configuration' -ErrorAction Stop)
+    } catch {
+        if ($null -ne (Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue)) { return 'the co-management policy of the client cannot be read' }
+        $arrFlag = @()
+    }
+    foreach ($objFlag in $arrFlag) {
+        if (([int]$objFlag.CoManagementFlags -band 16) -ne 0) { return 'co-management gives the Windows Update policies to Intune' }
+    }
+    $objMdm = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Update' -ErrorAction SilentlyContinue
+    if (($null -ne $objMdm) -and (@($objMdm.PSObject.Properties | Where-Object -FilterScript { ($_.Name -notlike 'PS*') -and ($_.Name -notlike '*_ProviderSet') -and ($_.Name -notlike '*_WinningProvider') }).Count -gt 0)) {
+        return 'an MDM authority sets Windows Update policy on the computer'
+    }
+    ''
+}
+
 function Get-ChWantedSource {
-    # The software update point of the client when it manages software updates, else the setting UpdateServer.
+    # The software update point of the client when it manages software updates, else the setting UpdateServer. It throws
+    # when a client is installed and does not answer, because the wanted source is then not known.
     $strWanted = [string]$Settings['UpdateServer']
     try {
         $arrConfig = @(Get-CimInstance -Namespace 'root\ccm\Policy\Machine\ActualConfig' -ClassName 'CCM_SoftwareUpdatesClientConfig' -ErrorAction Stop)
@@ -23,7 +44,7 @@ function Get-ChWantedSource {
             if ($null -ne $objSource) { $strWanted = [string]$objSource.ContentLocation }
         }
     } catch {
-        $strWanted = [string]$Settings['UpdateServer']
+        if ($null -ne (Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue)) { throw }
     }
     $strWanted.Trim().TrimEnd('/')
 }
@@ -38,7 +59,15 @@ function Get-ChMissingClass {
 '@
 
 $sbTest = @'
-$strWanted = Get-ChWantedSource
+$strOther = Get-ChOtherAuthority
+if ($strOther) {
+    return [pscustomobject]@{ Status = 'NotRun'; Message = ('Not checked: {0}.' -f $strOther); CanRepair = $false; Wanted = '' }
+}
+try {
+    $strWanted = Get-ChWantedSource
+} catch {
+    return [pscustomobject]@{ Status = 'Error'; Message = 'The client did not answer, so the wanted source is not known.'; ErrorText = [string]$_.Exception.Message; CanRepair = $false; Wanted = '' }
+}
 $strServer = ([string](Get-ChPolicyValue -Key $strRoot -Name 'WUServer')).TrimEnd('/')
 $strStatusServer = ([string](Get-ChPolicyValue -Key $strRoot -Name 'WUStatusServer')).TrimEnd('/')
 $listFinding = New-Object -TypeName 'System.Collections.Generic.List[string]'
@@ -53,7 +82,8 @@ if ($listFinding.Count -gt 0) {
     return [pscustomobject]@{
         Status = 'Issue'
         Message = ('Windows Update source problem: {0}.' -f ($listFinding -join '; '))
-        CanRepair = $true
+        # With no wanted source, a change can remove what an administrator set.
+        CanRepair = [bool]$strWanted
         Wanted = $strWanted
     }
 }
@@ -74,7 +104,18 @@ if (-not $strWanted) {
 '@
 
 $sbRepair = @'
-$strWanted = Get-ChWantedSource
+$strOther = Get-ChOtherAuthority
+if ($strOther) {
+    return [pscustomobject]@{ Status = 'NotRun'; Message = ('Not repaired: {0}.' -f $strOther) }
+}
+try {
+    $strWanted = Get-ChWantedSource
+} catch {
+    return [pscustomobject]@{ Status = 'RepairFailed'; Message = 'The client did not answer, so the wanted source is not known.'; ErrorText = [string]$_.Exception.Message }
+}
+if (-not $strWanted) {
+    return [pscustomobject]@{ Status = 'NotRun'; Message = 'Not repaired: no wanted source is known.' }
+}
 if ($Settings.WhatIf) {
     return [pscustomobject]@{
         Status = 'Issue'
@@ -136,6 +177,7 @@ if (($strWanted -and ($strNow -ine $strWanted)) -or (@(Get-ChMissingClass).Count
     Settings = @{
         UpdateServer = ''
     }
+    Retest = $true
     RepairDescription = 'Set WUServer, WUStatusServer and UseWUServer to the software update point, remove an incomplete scan source policy, restart Windows Update and start a scan.'
     ManualAction = 'Find the Group Policy that sets the Windows Update values (gpresult /h report.html) and remove them from it.'
 

@@ -6,7 +6,7 @@
     Id = 'ClientIdentity'
     Name = 'Client Identity'
     ColumnTitle = 'Identity'
-    Description = 'Finds a bad or duplicate client identity: no client ID or SMS certificates on the computer, or a client ID that the site has for another computer or in more than one record.'
+    Description = 'Finds a bad or duplicate client identity: no client ID or SMS certificates on the computer, or a client ID that another computer has too. Records of the site that are not proof are reported.'
     Kind = 'ScriptBlock'
     Default = $true
     DetectsProblems = $true
@@ -16,6 +16,8 @@
         SiteCode = ''
     }
     RepairDescription = 'Stop CcmExec, delete SMSCFG.ini and the certificates of the SMS store, and start CcmExec. The client makes a new identity and registers again. The site can keep the old record.'
+
+    Retest = $true
 
     Test = {
         param([hashtable]$Settings)
@@ -27,17 +29,36 @@
                 CanRepair = $false
             }
         }
-        $strId = ''
-        try {
-            $strId = [string](Get-CimInstance -Namespace 'root\ccm' -ClassName 'CCM_Client' -ErrorAction Stop).ClientId
-        } catch {
-            $strId = ''
+        if (@(Get-Process -Name 'ccmsetup' -ErrorAction SilentlyContinue).Count -gt 0) {
+            return [pscustomobject]@{ Status = 'NotRun'; Message = 'Client setup (ccmsetup) runs on the computer. Scan again when it ends.'; CanRepair = $false }
         }
-        $intCertificate = @(Get-ChildItem -Path 'Cert:\LocalMachine\SMS' -ErrorAction SilentlyContinue).Count
+        # A query that fails proves nothing about the identity. No answer, no repair.
+        try {
+            $objClient = Get-CimInstance -Namespace 'root\ccm' -ClassName 'CCM_Client' -ErrorAction Stop
+            if ($null -eq $objClient) { throw 'CCM_Client has no instance.' }
+            $intCertificate = 0
+            if (Test-Path -Path 'Cert:\LocalMachine\SMS') { $intCertificate = @(Get-ChildItem -Path 'Cert:\LocalMachine\SMS' -ErrorAction Stop).Count }
+        } catch {
+            return [pscustomobject]@{
+                Status = 'Error'
+                Message = 'The client or its certificate store did not answer, so the identity is not known.'
+                ErrorText = [string]$_.Exception.Message
+                CanRepair = $false
+            }
+        }
+        $strId = [string]$objClient.ClientId
         $listFinding = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        $boolBad = $false
+        if ($strId -notmatch '^GUID:[0-9A-Fa-f-]{36}$') {
+            $listFinding.Add('the client has no client ID')
+            $boolBad = $true
+        }
+        if ($intCertificate -lt 2) {
+            $listFinding.Add(('the SMS certificate store has {0} certificates, not the signing and the encryption certificate' -f $intCertificate))
+            $boolBad = $true
+        }
+        # A client with an ID and certificates works. It writes SMSCFG.ini again, so this finding has no repair.
         if (-not (Test-Path -LiteralPath (Join-Path -Path $env:windir -ChildPath 'SMSCFG.ini'))) { $listFinding.Add('SMSCFG.ini is missing') }
-        if ($strId -notmatch '^GUID:[0-9A-Fa-f-]{36}$') { $listFinding.Add('the client has no client ID') }
-        if ($intCertificate -lt 2) { $listFinding.Add(('the SMS certificate store has {0} certificates, not the signing and the encryption certificate' -f $intCertificate)) }
         $strStatus = 'Healthy'
         $strMessage = ('Client ID {0}, {1} SMS certificates.' -f $strId, $intCertificate)
         if ($listFinding.Count -gt 0) {
@@ -47,16 +68,20 @@
         [pscustomobject]@{
             Status = $strStatus
             Message = $strMessage
-            CanRepair = ($listFinding.Count -gt 0)
+            CanRepair = $boolBad
             ClientId = $strId
             DeviceName = $env:COMPUTERNAME
         }
     }
 
     # Runs on the computer of the tool, not on the target: only the site knows the other records.
-    # Query takes a WQL query and returns the records of the SMS Provider.
+    # Query takes a WQL query and returns the records of the SMS Provider. Probe takes a computer name and returns the
+    # name and the client ID that the computer has now.
+    # A record of the site is not proof: an old record stays after a reinstall, a renamed computer keeps its old name in
+    # the site until discovery, and two domains can have the same short name. The repair is offered only when another
+    # computer answers now with the same client ID.
     Compare = {
-        param($Answer, [hashtable]$Settings, [scriptblock]$Query)
+        param($Answer, [hashtable]$Settings, [scriptblock]$Query, [scriptblock]$Probe)
         if ((-not $Settings['SmsProvider']) -or (-not $Settings['SiteCode'])) { return $Answer }
         if ($null -eq $Answer.PSObject.Properties['ClientId']) { return $Answer }
         $strId = [string]$Answer.ClientId
@@ -69,10 +94,24 @@
             return $Answer
         }
         $listFinding = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        $boolTwin = $false
         $arrSameId = @($arrRecord | Where-Object -FilterScript { $_.SMSUniqueIdentifier -eq $strId })
-        $arrOther = @($arrSameId | Where-Object -FilterScript { $_.Name -ne $strName } | ForEach-Object -Process { $_.Name })
-        if ($arrOther.Count -gt 0) { $listFinding.Add(('the site has this client ID for another computer: {0}' -f ($arrOther -join ', '))) }
-        if (($arrSameId.Count - $arrOther.Count) -gt 1) { $listFinding.Add(('the site has {0} records with this client ID' -f $arrSameId.Count)) }
+        $arrOther = @($arrSameId | Where-Object -FilterScript { $_.Name -ne $strName } | ForEach-Object -Process { [string]$_.Name } | Select-Object -Unique)
+        foreach ($strOther in @($arrOther | Select-Object -First 5)) {
+            $objOther = $null
+            if (($null -ne $Probe) -and ($strOther -match '^[A-Za-z0-9\-_]{1,63}$')) {
+                try { $objOther = & $Probe $strOther } catch { $objOther = $null }
+            }
+            # The answer must come from a computer with that name: an old DNS record can lead to this computer.
+            if (($null -ne $objOther) -and ([string]$objOther.ClientId -eq $strId) -and ([string]$objOther.Name -eq $strOther)) {
+                $listFinding.Add(('the computer {0} has the same client ID now' -f $strOther))
+                $boolTwin = $true
+            } else {
+                $listFinding.Add(('the site has this client ID for {0}, which did not confirm it' -f $strOther))
+            }
+        }
+        $intOwn = @($arrSameId | Where-Object -FilterScript { $_.Name -eq $strName }).Count
+        if ($intOwn -gt 1) { $listFinding.Add(('the site has {0} records with this client ID' -f $intOwn)) }
         if (@($arrSameId | Where-Object -FilterScript { $_.Obsolete -eq 1 }).Count -gt 0) { $listFinding.Add('the site record of this client ID is obsolete') }
         $arrActive = @($arrRecord | Where-Object -FilterScript { ($_.Name -eq $strName) -and ($_.Client -eq 1) -and ($_.Obsolete -ne 1) })
         if ($arrActive.Count -gt 1) { $listFinding.Add(('the site has {0} client records that are not obsolete for the name {1}' -f $arrActive.Count, $strName)) }
@@ -81,7 +120,7 @@
             if ($Answer.Status -eq 'Issue') { $strPrefix = '{0} ' -f $Answer.Message }
             $Answer.Status = 'Issue'
             $Answer.Message = ('{0}Client identity problem: {1}.' -f $strPrefix, ($listFinding -join '; '))
-            $Answer.CanRepair = $true
+            if ($boolTwin) { $Answer.CanRepair = $true }
         } elseif ($arrSameId.Count -eq 0) {
             $Answer.Message = ('{0} The site has no record with this client ID yet.' -f $Answer.Message)
         }

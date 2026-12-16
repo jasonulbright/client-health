@@ -6,8 +6,10 @@
 # cannot get policy, so the finding needs a person: look at the client log files (LocationServices.log,
 # ClientIDManagerStartup.log) and fix the assignment (boundary groups, Active Directory publishing,
 # DNS or the site code of the client install).
-# A client that is assigned to another site than the wanted one (from Options) has a repair: the SetAssignedSite method of
-# SMS_Client (Microsoft Learn, SMS_Client class).
+# A client that is assigned to another site than the wanted client site has a repair: the SetAssignedSite method of
+# SMS_Client (Microsoft Learn, SMS_Client class). The wanted client site is a value of its own. The site code of the SMS
+# Provider is not used: a hierarchy has more than one primary site, and a client cannot be assigned to a central
+# administration site.
 @{
     Id = 'SiteAssignment'
     Name = 'Site Assignment'
@@ -16,16 +18,18 @@
     Kind = 'ScriptBlock'
     Default = $true
     DetectsProblems = $true
-    # SiteCode: the wanted site code, from Options.
+    # WantedSiteCode: the site that the clients must have. Empty: no site is wanted and the check has no repair.
     Settings = @{
-        SiteCode = ''
+        WantedSiteCode = ''
     }
+    Retest = $true
     RepairDescription = 'Assign the client to the wanted site with the SetAssignedSite method, then restart CcmExec.'
     ManualAction = 'Read LocationServices.log and ClientIDManagerStartup.log, two client log files. Check that the device is in a boundary group with a management point for the site, that the site code is right, and that DNS or Active Directory publishing gives the management point. Assign the site again with the SetAssignedSite method of the SMS_Client class, or reinstall the ConfigMgr client with a site code.'
 
     Test = {
         param([hashtable]$Settings)
-        $strWanted = ([string]$Settings['SiteCode']).Trim()
+        $strWanted = ([string]$Settings['WantedSiteCode']).Trim()
+        if ($strWanted -notmatch '^[A-Za-z0-9]{3}$') { $strWanted = '' }
         try {
             $objService = Get-CimInstance -ClassName 'Win32_Service' -Filter "Name='CcmExec'" -ErrorAction Stop
         } catch {
@@ -65,10 +69,12 @@
         # The assigned site from the client method (it only reads).
         $strAssignedSite = ''
         $strClientVersion = ''
+        $boolAssignedKnown = $false
         try {
             $objAnswer = Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName 'GetAssignedSite' -ErrorAction Stop
             if ($null -ne $objAnswer.PSObject.Properties['sSiteCode']) {
                 $strAssignedSite = ([string]$objAnswer.sSiteCode).Trim()
+                $boolAssignedKnown = $true
             }
             $objClient = Get-CimInstance -Namespace 'root\ccm' -ClassName 'SMS_Client' -ErrorAction Stop
             $strClientVersion = [string]$objClient.ClientVersion
@@ -88,9 +94,10 @@
         if ($strAssignedSite -and $strAuthoritySite -and ($strAssignedSite -ine $strAuthoritySite)) {
             $listFinding.Add(('the assigned site {0} is not the site of the authority {1}' -f $strAssignedSite, $strAuthoritySite))
         }
-        $boolWrong = [bool]($strWanted -and $strSite -and ($strSite -ine $strWanted))
-        if ($boolWrong) {
-            $listFinding.Add(('the client is assigned to site {0}, not to {1}' -f $strSite, $strWanted))
+        # The repair needs the answer of the client about its assigned site, not only the site of the authority.
+        $boolWrong = [bool]($strWanted -and $boolAssignedKnown -and ($strAssignedSite -ine $strWanted))
+        if ($boolWrong -and $strAssignedSite) {
+            $listFinding.Add(('the client is assigned to site {0}, not to {1}' -f $strAssignedSite, $strWanted))
         }
         if ($listFinding.Count -gt 0) {
             return [pscustomobject]@{
@@ -113,11 +120,11 @@
 
     Repair = {
         param([hashtable]$Settings)
-        $strWanted = ([string]$Settings['SiteCode']).Trim().ToUpperInvariant()
+        $strWanted = ([string]$Settings['WantedSiteCode']).Trim().ToUpperInvariant()
         if ($strWanted -notmatch '^[A-Z0-9]{3}$') {
             return [pscustomobject]@{
                 Status = 'RepairFailed'
-                Message = 'No wanted site code. Set the site code in Options.'
+                Message = 'No wanted client site. Set it in Options.'
             }
         }
         if ($Settings.WhatIf) {

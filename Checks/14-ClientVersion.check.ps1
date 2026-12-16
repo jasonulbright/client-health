@@ -28,9 +28,10 @@ $objResult
         ClientVersion = ''
         InstallSource = ''
         ManagementPoint = ''
-        SiteCode = ''
+        WantedSiteCode = ''
         SetupTimeoutMinutes = 45
     }
+    Retest = $true
     Stage = 'InstallSource'
     RepairDescription = 'Upgrade the client with ccmsetup.exe.'
     ManualAction = 'Set the SMS Provider and the site code, or the install source, in Options. Then scan again.'

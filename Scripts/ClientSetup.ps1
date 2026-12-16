@@ -32,13 +32,24 @@ function Get-ChSetupArgument {
         $listArgument.Add(('/source:"{0}"' -f $strSource))
     }
     if ($Force) { $listArgument.Add('/forceinstall') }
-    $strSiteCode = [string]$Settings['SiteCode']
-    if (-not $strSiteCode) { $strSiteCode = 'AUTO' }
+    $objKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCMSetup' -ErrorAction SilentlyContinue
+    $strLast = ''
+    if (($null -ne $objKey) -and ($null -ne $objKey.PSObject.Properties['LastSuccessfulInstallParams'])) { $strLast = [string]$objKey.LastSuccessfulInstallParams }
+    # A client keeps its assigned site. The site of the SMS Provider is never used: a hierarchy has more than one
+    # primary site. Order: the assigned site, the wanted client site, the site of the last installation, AUTO.
+    $strSiteCode = ''
+    try {
+        $strSiteCode = ([string](Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName 'GetAssignedSite' -ErrorAction Stop).sSiteCode).Trim()
+    } catch {
+        $strSiteCode = ''
+    }
+    if (-not $strSiteCode) { $strSiteCode = ([string]$Settings['WantedSiteCode']).Trim() }
+    if ((-not $strSiteCode) -and ($strLast -match '\bSMSSITECODE="?([A-Za-z0-9]{3})\b')) { $strSiteCode = $Matches[1] }
+    if ($strSiteCode -notmatch '^[A-Za-z0-9]{3}$') { $strSiteCode = 'AUTO' }
     $listArgument.Add(('SMSSITECODE={0}' -f $strSiteCode))
     # The fallback status point and the DNS suffix of the last installation stay.
-    $objKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCMSetup' -ErrorAction SilentlyContinue
-    if (($null -ne $objKey) -and ($null -ne $objKey.PSObject.Properties['LastSuccessfulInstallParams'])) {
-        foreach ($objMatch in [regex]::Matches([string]$objKey.LastSuccessfulInstallParams, '\b(FSP|DNSSUFFIX)="([A-Za-z0-9.\-]+)"')) {
+    if ($strLast) {
+        foreach ($objMatch in [regex]::Matches($strLast, '\b(FSP|DNSSUFFIX)="([A-Za-z0-9.\-]+)"')) {
             $listArgument.Add(('{0}={1}' -f $objMatch.Groups[1].Value, $objMatch.Groups[2].Value))
         }
     }

@@ -13,6 +13,7 @@ This page lists every setting with its default and where the tool stores it.
 | SMS Provider (`SMSProvider`) | Empty | Options dialog | When you select OK |
 | Client Install Source (`InstallSource`) | Empty | Options dialog | When you select OK |
 | Client Version (`ClientVersion`) | Empty | Options dialog | When you select OK |
+| Wanted Client Site (`WantedSiteCode`) | Empty | Options dialog | When you select OK |
 | Enable Actions | Off | Sidebar switch | Never. It is off at each start. |
 | Active view | Computers | Sidebar | When you close the tool |
 
@@ -49,15 +50,17 @@ The check settings are in [Reference: checks](checks.md). They are not in the wi
 | DiskSpace | MinFreePercent | 20 (0 is off) |
 | DiskSpace | Drives | System |
 | UserProfile | Days | 90 |
-| ConfigMgrClient, ClientVersion, ClientDatabase | InstallSource, ManagementPoint, SiteCode | Empty: from Options or the site |
+| ConfigMgrClient, ClientVersion, ClientDatabase | InstallSource, ManagementPoint | Empty: from Options or the site |
+| ConfigMgrClient, ClientVersion, ClientDatabase | WantedSiteCode | Empty: from Options |
 | ConfigMgrClient, ClientVersion, ClientDatabase | SetupTimeoutMinutes | 45 |
-| SiteAssignment | SiteCode | Empty: from Options |
+| SiteAssignment | WantedSiteCode | Empty: from Options |
 | ClientVersion | ClientVersion | Empty: from Options or the site |
 | ClientDatabase | ErrorDays | 7 |
 | ClientIdentity | SmsProvider, SiteCode | Empty: from Options |
 | BitsJobs | MinAgeHours | 24 |
 | UpdateSource | UpdateServer | Empty |
 | MissingInstallerFiles | PackageSource | None |
+| MissingInstallerFiles | MsiTimeoutMinutes | 30 |
 
 ## Environment variables
 

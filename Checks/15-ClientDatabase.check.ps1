@@ -17,9 +17,10 @@ $strSetup = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '
         ErrorDays = 7
         InstallSource = ''
         ManagementPoint = ''
-        SiteCode = ''
+        WantedSiteCode = ''
         SetupTimeoutMinutes = 45
     }
+    Retest = $true
     Stage = 'InstallSource'
     RepairDescription = 'Install the client again with ccmsetup.exe /forceinstall. This makes a new local database.'
     ManualAction = 'Set the SMS Provider and the site code, or the install source, in Options. Then scan again.'
@@ -33,28 +34,42 @@ $strSetup = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '
                 CanRepair = $false
             }
         }
+        if (@(Get-Process -Name 'ccmsetup' -ErrorAction SilentlyContinue).Count -gt 0) {
+            return [pscustomobject]@{ Status = 'NotRun'; Message = 'Client setup (ccmsetup) runs on the computer. Scan again when it ends.'; CanRepair = $false }
+        }
         $objKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\SMS\Client\Configuration\Client Properties' -ErrorAction SilentlyContinue
         $strClient = Join-Path -Path $env:windir -ChildPath 'CCM'
         if (($null -ne $objKey) -and ($null -ne $objKey.PSObject.Properties['Local SMS Path'])) { $strClient = ([string]$objKey.'Local SMS Path').TrimEnd('\') }
         $listFinding = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        # A reinstall needs certain evidence: a database file is missing, or ccmeval fails the database now. Lines in
+        # the log and an old report only report.
+        $boolCertain = $false
         foreach ($strName in @('CcmStore.sdf', 'InventoryStore.sdf', 'StateMessageStore.sdf')) {
             $objFile = Get-Item -LiteralPath (Join-Path -Path $strClient -ChildPath $strName) -ErrorAction SilentlyContinue
-            if (($null -eq $objFile) -or ($objFile.Length -eq 0)) { $listFinding.Add(('{0} is missing or empty' -f $strName)) }
+            if (($null -eq $objFile) -or ($objFile.Length -eq 0)) {
+                $listFinding.Add(('{0} is missing or empty' -f $strName))
+                $boolCertain = $true
+            }
         }
         $strReport = Join-Path -Path $strClient -ChildPath 'CcmEvalReport.xml'
+        $intDays = 7
+        if ($Settings.ContainsKey('ErrorDays')) { $intDays = [int]$Settings['ErrorDays'] }
         if (Test-Path -LiteralPath $strReport) {
+            # A report that is older than the database, or than ErrorDays, says nothing about the database of now.
+            $dtmReport = (Get-Item -LiteralPath $strReport).LastWriteTime
+            $objStore = Get-Item -LiteralPath (Join-Path -Path $strClient -ChildPath 'CcmStore.sdf') -ErrorAction SilentlyContinue
+            $boolCurrent = ($dtmReport -ge (Get-Date).AddDays(-$intDays)) -and (($null -eq $objStore) -or ($dtmReport -ge $objStore.CreationTime))
             try {
                 [xml]$xmlReport = Get-Content -LiteralPath $strReport -Raw -ErrorAction Stop
                 $objNode = $xmlReport.SelectSingleNode('//*[local-name()="HealthCheck"][@ID="7B9F8FF6-EDF7-42CA-A67F-073A2E161C19"]')
-                if (($null -ne $objNode) -and (@('Passed', 'Not Applicable', 'Not Yet Evaluated') -notcontains $objNode.InnerText)) {
+                if ($boolCurrent -and ($null -ne $objNode) -and (@('Passed', 'Not Applicable', 'Not Yet Evaluated') -notcontains $objNode.InnerText)) {
                     $listFinding.Add(('the database check of ccmeval says: {0}' -f $objNode.InnerText))
+                    if ($objNode.InnerText -eq 'Failed') { $boolCertain = $true }
                 }
             } catch {
                 $listFinding.Add('CcmEvalReport.xml is not readable')
             }
         }
-        $intDays = 7
-        if ($Settings.ContainsKey('ErrorDays')) { $intDays = [int]$Settings['ErrorDays'] }
         $strLog = Join-Path -Path $strClient -ChildPath 'Logs\CcmSqlCE.log'
         $intError = 0
         if (Test-Path -LiteralPath $strLog) {
@@ -74,7 +89,7 @@ $strSetup = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '
             return [pscustomobject]@{
                 Status = 'Issue'
                 Message = ('Client database problem: {0}.' -f ($listFinding -join '; '))
-                CanRepair = [bool]([string]$Settings['InstallSource'] + [string]$Settings['ManagementPoint'])
+                CanRepair = $boolCertain -and [bool]([string]$Settings['InstallSource'] + [string]$Settings['ManagementPoint'])
                 ErrorCount = $intError
             }
         }

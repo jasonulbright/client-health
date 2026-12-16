@@ -3,6 +3,14 @@
 # a reinstall from the original source with REINSTALL=ALL REINSTALLMODE=vomus makes the cached .msi again. The products and
 # patches and their cache paths come from the Installer object (ProductsEx, PatchesEx, InstallProperty LocalPackage).
 $strCommon = @'
+function Wait-ChInstaller {
+    # Waits for msiexec only, not for the programs that it starts, and not without a limit.
+    param($Process, [int]$Minutes)
+    # The handle keeps the exit code of the process.
+    $null = $Process.Handle
+    $Process.WaitForExit($Minutes * 60000)
+}
+
 function Get-ChMsiValue {
     # A property of the Property table of an .msi file, or an empty text.
     param($Installer, [string]$Path, [string]$Name)
@@ -130,7 +138,15 @@ foreach ($objMissing in $arrMissing) {
         continue
     }
     $strArgument = '/i "{0}" REINSTALL=ALL REINSTALLMODE=vomus /qn /norestart' -f $strSource
-    $objProcess = Start-Process -FilePath (Join-Path -Path $env:windir -ChildPath 'System32\msiexec.exe') -ArgumentList $strArgument -Wait -PassThru
+    $objProcess = Start-Process -FilePath (Join-Path -Path $env:windir -ChildPath 'System32\msiexec.exe') -ArgumentList $strArgument -PassThru
+    $intMinutes = 30
+    if ($Settings.ContainsKey('MsiTimeoutMinutes')) { $intMinutes = [int]$Settings['MsiTimeoutMinutes'] }
+    if (-not (Wait-ChInstaller -Process $objProcess -Minutes $intMinutes)) {
+        # msiexec stays: to end it in the middle of an installation can damage the product. No other product can be
+        # installed while it runs.
+        $listLeft.Add(('{0}: msiexec did not end in {1} minutes' -f $objMissing.Name, $intMinutes))
+        break
+    }
     if (@(0, 3010) -notcontains $objProcess.ExitCode) {
         $listLeft.Add(('{0}: msiexec returned {1}' -f $objMissing.Name, $objProcess.ExitCode))
         continue
@@ -165,7 +181,9 @@ if ($arrAfter.Count -gt 0) { $strStatus = 'RepairFailed' }
     # PackageSource: folders on the computer with original .msi files.
     Settings = @{
         PackageSource = @()
+        MsiTimeoutMinutes = 30
     }
+    Retest = $true
     RepairDescription = 'Reinstall each product from its original .msi (REINSTALL=ALL REINSTALLMODE=vomus). This makes the cached file again. A missing .msp file is not repaired.'
     ManualAction = 'Get the original .msi of the same version (or the .msp file) and run the repair from it.'
 

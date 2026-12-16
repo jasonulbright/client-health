@@ -90,6 +90,10 @@
 .PARAMETER ClientVersion
     The client version that the computers must have. Default: the client version of the site.
 
+.PARAMETER WantedSiteCode
+    The site that the clients must have. The check SiteAssignment then reports and repairs another assignment.
+    -SiteCode, the site of the SMS Provider, never changes the assignment of a client.
+
 .PARAMETER CheckParameter
     Extra script parameters for each check, keyed by check Id. Example:
     @{ UserProfile = @{ Days = 180 }; TimeSync = @{ NtpServer = 'dc01.contoso.com' } }
@@ -223,6 +227,9 @@ param(
 
     [Parameter(ParameterSetName = 'Scan')]
     [string]$ClientVersion,
+
+    [ValidatePattern('^([A-Za-z0-9]{3})?$')]
+    [string]$WantedSiteCode,
 
     [Parameter(ParameterSetName = 'Scan')]
     [ValidateRange(1, 256)]
@@ -372,6 +379,7 @@ end {
             InstallSource = $InstallSource
             ManagementPoint = $ManagementPoint
             ClientVersion = $ClientVersion
+            WantedSiteCode = $WantedSiteCode
         }
     }
 

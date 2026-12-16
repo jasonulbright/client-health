@@ -376,6 +376,8 @@ function Get-ClientHealthCheck {
                 # Compare runs on this computer after the Test. Stage names the setting with the folder to copy to the target.
                 Compare = $hashDef['Compare']
                 Stage = [string]$hashDef['Stage']
+                # Retest: the repair runs only on a computer where the Test finds the fault again.
+                Retest = [bool]$hashDef['Retest']
                 Available = $boolAvailable
                 UnavailableReason = $strUnavailable
                 DefinitionFile = $objFile.FullName
@@ -1111,7 +1113,9 @@ function Get-ClientHealthSiteValue {
         site version). A site that does not answer leaves the values empty.
 
     .PARAMETER Site
-        Hashtable with SmsProvider, SiteCode, InstallSource, ManagementPoint and ClientVersion. All are optional.
+        Hashtable with SmsProvider, SiteCode, InstallSource, ManagementPoint, ClientVersion and WantedSiteCode. All are
+        optional. SiteCode is the site of the SMS Provider. WantedSiteCode, the site that the clients must have, never
+        comes from the site.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -1119,7 +1123,7 @@ function Get-ClientHealthSiteValue {
         [hashtable]$Site,
         [System.Management.Automation.PSCredential]$Credential
     )
-    $hashSite = @{ SmsProvider = ''; SiteCode = ''; InstallSource = ''; ManagementPoint = ''; ClientVersion = '' }
+    $hashSite = @{ SmsProvider = ''; SiteCode = ''; InstallSource = ''; ManagementPoint = ''; ClientVersion = ''; WantedSiteCode = '' }
     if ($null -ne $Site) {
         foreach ($strKey in @($Site.Keys)) {
             $hashSite[$strKey] = ([string]$Site[$strKey]).Trim()
@@ -1168,41 +1172,66 @@ function Get-ClientHealthSiteValue {
 }
 
 function Copy-ClientHealthSetup {
-    # Copies the install source to %windir%\Temp\ClientHealthSetup on each target, because the target cannot sign in to a
-    # share with the account of the tool. With a management point, ccmsetup.exe is the only file that is needed.
+    # Copies the install source to a new folder below %windir% on each target, because the target cannot sign in to a
+    # share with the account of the tool. Only administrators and SYSTEM can write below %windir%, so no other user can add
+    # a file next to ccmsetup.exe, which runs elevated. With a management point, ccmsetup.exe is the only file that is
+    # needed. Returns a hashtable: computer name (lower case) and the reason why the copy failed.
     param(
         [string]$Source,
-        [string[]]$ComputerName,
+        [string]$FolderName,
+        [string[]]$ComputerName = @(),
         [System.Management.Automation.PSCredential]$Credential,
         [switch]$SetupFileOnly
     )
     $sbFolder = {
-        $strFolder = Join-Path -Path $env:windir -ChildPath 'Temp\ClientHealthSetup'
-        if (Test-Path -LiteralPath $strFolder) { Remove-Item -LiteralPath $strFolder -Recurse -Force }
-        [void](New-Item -Path $strFolder -ItemType Directory -Force)
+        param([string]$Name)
+        # A client setup that runs can use the folder of an earlier run. Nothing is removed or copied then.
+        if (@(Get-Process -Name 'ccmsetup' -ErrorAction SilentlyContinue).Count -gt 0) { return '' }
+        foreach ($objOld in @(Get-ChildItem -LiteralPath $env:windir -Directory -Filter 'ClientHealthSetup-*' -ErrorAction SilentlyContinue)) {
+            Remove-Item -LiteralPath $objOld.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $strFolder = Join-Path -Path $env:windir -ChildPath $Name
+        # No -Force: a folder that is there already is an error.
+        [void](New-Item -Path $strFolder -ItemType Directory -ErrorAction Stop)
         $strFolder
     }
+    $hashFailed = @{}
+    $arrKey = @($ComputerName)
+    if ($arrKey.Count -eq 0) { $arrKey = @($env:COMPUTERNAME) }
     $strDrive = ''
     try {
-        $strRoot = $Source.TrimEnd('\')
-        if (($null -ne $Credential) -and $strRoot.StartsWith('\\') -and -not (Test-Path -LiteralPath $strRoot -ErrorAction SilentlyContinue)) {
-            $strDrive = 'ChSource'
-            [void](New-PSDrive -Name $strDrive -PSProvider FileSystem -Root $strRoot -Credential $Credential -ErrorAction Stop)
-            $strRoot = '{0}:' -f $strDrive
-        }
-        $strFrom = Join-Path -Path $strRoot -ChildPath 'ccmsetup.exe'
-        if (-not (Test-Path -LiteralPath $strFrom -PathType Leaf)) {
-            Write-Warning -Message ('The install source {0} has no ccmsetup.exe or cannot be read.' -f $Source)
-            return
+        try {
+            $strRoot = $Source.TrimEnd('\')
+            if (($null -ne $Credential) -and $strRoot.StartsWith('\\') -and -not (Test-Path -LiteralPath $strRoot -ErrorAction SilentlyContinue)) {
+                $strDrive = 'ChSource'
+                [void](New-PSDrive -Name $strDrive -PSProvider FileSystem -Root $strRoot -Credential $Credential -ErrorAction Stop)
+                $strRoot = '{0}:' -f $strDrive
+            }
+            $strFrom = Join-Path -Path $strRoot -ChildPath 'ccmsetup.exe'
+            if (-not (Test-Path -LiteralPath $strFrom -PathType Leaf)) {
+                # With a management point, the ccmsetup.exe that is on the computer can still do the repair.
+                Write-Warning -Message ('The install source {0} has no ccmsetup.exe or cannot be read.' -f $Source)
+                return $hashFailed
+            }
+        } catch {
+            Write-Warning -Message ('The install source {0} cannot be read: {1}' -f $Source, $_.Exception.Message)
+            foreach ($strName in $arrKey) { $hashFailed[$strName.ToLowerInvariant()] = $_.Exception.Message }
+            return $hashFailed
         }
         if ($ComputerName.Count -eq 0) {
-            $strFolder = & $sbFolder
-            if ($SetupFileOnly) {
-                Copy-Item -LiteralPath $strFrom -Destination $strFolder -ErrorAction Stop
-            } else {
-                Copy-Item -Path (Join-Path -Path $strRoot -ChildPath '*') -Destination $strFolder -Recurse -Force -ErrorAction Stop
+            try {
+                $strFolder = & $sbFolder $FolderName
+                if (-not $strFolder) { return $hashFailed }
+                if ($SetupFileOnly) {
+                    Copy-Item -LiteralPath $strFrom -Destination $strFolder -ErrorAction Stop
+                } else {
+                    Copy-Item -Path (Join-Path -Path $strRoot -ChildPath '*') -Destination $strFolder -Recurse -Force -ErrorAction Stop
+                }
+            } catch {
+                Write-Warning -Message ('The install source was not copied: {0}' -f $_.Exception.Message)
+                $hashFailed[$env:COMPUTERNAME.ToLowerInvariant()] = $_.Exception.Message
             }
-            return
+            return $hashFailed
         }
         foreach ($strName in $ComputerName) {
             $hashSession = @{ ComputerName = $strName; ErrorAction = 'Stop' }
@@ -1212,7 +1241,8 @@ function Copy-ClientHealthSetup {
             $objSession = $null
             try {
                 $objSession = New-PSSession @hashSession
-                $strFolder = Invoke-Command -Session $objSession -ScriptBlock $sbFolder
+                $strFolder = Invoke-Command -Session $objSession -ScriptBlock $sbFolder -ArgumentList $FolderName -ErrorAction Stop
+                if (-not $strFolder) { continue }
                 if ($SetupFileOnly) {
                     Copy-Item -LiteralPath $strFrom -Destination $strFolder -ToSession $objSession -ErrorAction Stop
                 } else {
@@ -1222,12 +1252,14 @@ function Copy-ClientHealthSetup {
                 }
             } catch {
                 Write-Warning -Message ('The install source was not copied to {0}: {1}' -f $strName, $_.Exception.Message)
+                $hashFailed[$strName.ToLowerInvariant()] = $_.Exception.Message
             } finally {
                 if ($null -ne $objSession) {
                     Remove-PSSession -Session $objSession
                 }
             }
         }
+        return $hashFailed
     } finally {
         if ($strDrive) {
             Remove-PSDrive -Name $strDrive -ErrorAction SilentlyContinue
@@ -1238,23 +1270,76 @@ function Copy-ClientHealthSetup {
 function Remove-ClientHealthSetup {
     # Removes the copied install source. It stays when client setup still runs.
     param(
-        [string[]]$ComputerName,
+        [string]$FolderName,
+        [string[]]$ComputerName = @(),
         [System.Management.Automation.PSCredential]$Credential
     )
     $sbRemove = {
+        param([string]$Name)
         if (@(Get-Process -Name 'ccmsetup' -ErrorAction SilentlyContinue).Count -gt 0) { return }
-        $strFolder = Join-Path -Path $env:windir -ChildPath 'Temp\ClientHealthSetup'
+        $strFolder = Join-Path -Path $env:windir -ChildPath $Name
         if (Test-Path -LiteralPath $strFolder) { Remove-Item -LiteralPath $strFolder -Recurse -Force -ErrorAction SilentlyContinue }
     }
     if ($ComputerName.Count -eq 0) {
-        & $sbRemove
+        & $sbRemove $FolderName
         return
     }
-    $hashInvoke = @{ ComputerName = $ComputerName; ScriptBlock = $sbRemove; ErrorAction = 'SilentlyContinue' }
+    $hashInvoke = @{ ComputerName = $ComputerName; ScriptBlock = $sbRemove; ArgumentList = $FolderName; ErrorAction = 'SilentlyContinue' }
     if ($null -ne $Credential) {
         $hashInvoke['Credential'] = $Credential
     }
     Invoke-Command @hashInvoke
+}
+
+function Invoke-ClientHealthBlock {
+    # Runs one script block of a check on the targets, or on this computer. Returns the answers, each with
+    # PSComputerName, and the error text of each target (lower case name) that stopped.
+    param(
+        [scriptblock]$ScriptBlock,
+        [hashtable]$Settings,
+        [string[]]$ComputerName,
+        [System.Management.Automation.PSCredential]$Credential,
+        [int]$ThrottleLimit = 32
+    )
+    $listAnswer = New-Object -TypeName 'System.Collections.Generic.List[object]'
+    $hashError = @{}
+    if (@($ComputerName | Where-Object -FilterScript { $_ }).Count -eq 0) {
+        try {
+            $objAnswer = & $ScriptBlock $Settings | Select-Object -Last 1
+            if ($null -ne $objAnswer) {
+                $objAnswer | Add-Member -NotePropertyName 'PSComputerName' -NotePropertyValue $env:COMPUTERNAME -Force
+                $listAnswer.Add($objAnswer)
+            }
+        } catch {
+            $hashError[$env:COMPUTERNAME.ToLowerInvariant()] = $_.Exception.Message
+        }
+    } else {
+        $hashInvoke = @{
+            ComputerName = $ComputerName
+            ScriptBlock = $ScriptBlock
+            ArgumentList = @(, $Settings)
+            ThrottleLimit = $ThrottleLimit
+            ErrorAction = 'SilentlyContinue'
+            ErrorVariable = 'arrRunError'
+        }
+        if ($null -ne $Credential) {
+            $hashInvoke['Credential'] = $Credential
+        }
+        $arrRunError = @()
+        foreach ($objAnswer in @(Invoke-Command @hashInvoke)) {
+            $listAnswer.Add($objAnswer)
+        }
+        foreach ($objError in @($arrRunError)) {
+            $strTarget = [string]$objError.TargetObject
+            if (($null -ne $objError.PSObject.Properties['OriginInfo']) -and ($null -ne $objError.OriginInfo)) {
+                $strTarget = [string]$objError.OriginInfo.PSComputerName
+            }
+            if (-not [string]::IsNullOrEmpty($strTarget)) {
+                $hashError[$strTarget.ToLowerInvariant()] = $objError.Exception.Message
+            }
+        }
+    }
+    [pscustomobject]@{ Answer = $listAnswer.ToArray(); Error = $hashError }
 }
 
 function Invoke-ClientHealthCheckRun {
@@ -1267,7 +1352,7 @@ function Invoke-ClientHealthCheckRun {
     param(
         [Parameter(Mandatory = $true)]
         [object]$Check,
-        [string[]]$ComputerName,
+        [string[]]$ComputerName = @(),
         [ValidateSet('Check', 'Repair', 'WhatIf')]
         [string]$Mode = 'Check',
         [System.Management.Automation.PSCredential]$Credential,
@@ -1370,68 +1455,89 @@ function Invoke-ClientHealthCheckRun {
         }
     }
     $hashSettings['WhatIf'] = ($Mode -eq 'WhatIf')
-    $sbRun = $Check.Test
-    if ($Mode -ne 'Check') {
-        $sbRun = $Check.Repair
-    }
-    $boolStaged = $false
-    if (($Mode -ne 'Check') -and $Check.Stage -and [string]$hashSettings[$Check.Stage]) {
-        $hashSettings['StagedInstallSource'] = '%windir%\Temp\ClientHealthSetup'
-        if ($Mode -eq 'Repair') {
-            $boolStaged = $true
-            Copy-ClientHealthSetup -Source ([string]$hashSettings[$Check.Stage]) -ComputerName @($ComputerName | Where-Object -FilterScript { $_ }) `
-                -Credential $Credential -SetupFileOnly:([bool][string]$hashSettings['ManagementPoint'])
-        }
-    }
-    $listAnswer = New-Object -TypeName 'System.Collections.Generic.List[object]'
-    $hashError = @{}
-    if ($boolLocal) {
-        try {
-            $objAnswer = & $sbRun $hashSettings | Select-Object -Last 1
-            if ($null -ne $objAnswer) {
-                $objAnswer | Add-Member -NotePropertyName 'PSComputerName' -NotePropertyValue $env:COMPUTERNAME -Force
-                $listAnswer.Add($objAnswer)
-            }
-        } catch {
-            $hashError[$env:COMPUTERNAME.ToLowerInvariant()] = $_.Exception.Message
-        }
-    } else {
-        $hashInvoke = @{
-            ComputerName = $arrTarget
-            ScriptBlock = $sbRun
-            ArgumentList = @(, $hashSettings)
-            ThrottleLimit = $ThrottleLimit
-            ErrorAction = 'SilentlyContinue'
-            ErrorVariable = 'arrRunError'
-        }
-        if ($null -ne $Credential) {
-            $hashInvoke['Credential'] = $Credential
-        }
-        $arrRunError = @()
-        foreach ($objAnswer in @(Invoke-Command @hashInvoke)) {
-            $listAnswer.Add($objAnswer)
-        }
-        foreach ($objError in @($arrRunError)) {
-            $strTarget = [string]$objError.TargetObject
-            if (($null -ne $objError.PSObject.Properties['OriginInfo']) -and ($null -ne $objError.OriginInfo)) {
-                $strTarget = [string]$objError.OriginInfo.PSComputerName
-            }
-            if (-not [string]::IsNullOrEmpty($strTarget)) {
-                $hashError[$strTarget.ToLowerInvariant()] = $objError.Exception.Message
-            }
-        }
-    }
-    if ($boolStaged) {
-        Remove-ClientHealthSetup -ComputerName @($ComputerName | Where-Object -FilterScript { $_ }) -Credential $Credential
-    }
     $sbQuery = {
         param([string]$Query)
         Invoke-ClientHealthSiteQuery -SmsProvider $hashSettings['SmsProvider'] -SiteCode $hashSettings['SiteCode'] -Query $Query -Credential $Credential
     }
+    # The identity that another computer has now, so that a Compare can confirm what the site says about it.
+    $sbProbe = {
+        param([string]$Name)
+        $hashProbe = @{ ComputerName = $Name; ErrorAction = 'Stop' }
+        if ($null -ne $Credential) {
+            $hashProbe['Credential'] = $Credential
+        }
+        Invoke-Command @hashProbe -ScriptBlock {
+            [pscustomobject]@{ Name = $env:COMPUTERNAME; ClientId = [string](Get-CimInstance -Namespace 'root\ccm' -ClassName 'CCM_Client' -ErrorAction Stop).ClientId }
+        }
+    }
+
+    $arrRun = @()
+    if (-not $boolLocal) { $arrRun = @($arrTarget) }
+    if (($Mode -ne 'Check') -and $Check.Retest) {
+        # The scan row can be old, and another repair of this run can have changed the computer. Test again now.
+        $objTest = Invoke-ClientHealthBlock -ScriptBlock $Check.Test -Settings $hashSettings -ComputerName $arrRun -Credential $Credential -ThrottleLimit $ThrottleLimit
+        $listFault = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        foreach ($strName in $arrTarget) {
+            $objAnswer = $objTest.Answer | Where-Object -FilterScript { [string](Get-ClientHealthValue -InputObject $_ -Name 'PSComputerName') -eq $strName } | Select-Object -Last 1
+            if (($null -ne $objAnswer) -and ($Check.Compare -is [scriptblock])) {
+                $objAnswer = & $Check.Compare $objAnswer $hashSettings $sbQuery $sbProbe | Select-Object -Last 1
+            }
+            if ($null -eq $objAnswer) {
+                $strReason = ''
+                if ($objTest.Error.ContainsKey($strName.ToLowerInvariant())) { $strReason = $objTest.Error[$strName.ToLowerInvariant()] }
+                New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status 'Error' -ExitCode 2 -Finding 'Not repaired: the test before the repair returned no result.' -Local $boolLocal -Reason $strReason
+                continue
+            }
+            $strStatus = [string](Get-ClientHealthValue -InputObject $objAnswer -Name 'Status')
+            if (($strStatus -eq 'Issue') -and [bool](Get-ClientHealthValue -InputObject $objAnswer -Name 'CanRepair')) {
+                $listFault.Add($strName)
+                continue
+            }
+            if ([string]::IsNullOrEmpty($strStatus) -or -not $script:ExitCodeFromStatus.ContainsKey($strStatus)) { $strStatus = 'Error' }
+            $objShown = Get-ClientHealthShownText -Status $strStatus -Message ('Not repaired: {0}' -f (Get-ClientHealthValue -InputObject $objAnswer -Name 'Message')) -ErrorText ([string](Get-ClientHealthValue -InputObject $objAnswer -Name 'ErrorText'))
+            New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status $strStatus -ExitCode $script:ExitCodeFromStatus[$strStatus] `
+                -Finding $objShown.Finding -Reason $objShown.Reason -ScriptStatus $strStatus -Detail $objAnswer -Local $boolLocal
+        }
+        if ($listFault.Count -eq 0) { return }
+        $arrTarget = @($listFault.ToArray())
+        if (-not $boolLocal) { $arrRun = @($arrTarget) }
+    }
+
+    $sbRun = $Check.Test
+    if ($Mode -ne 'Check') {
+        $sbRun = $Check.Repair
+    }
+    $strStage = ''
+    $arrStage = @($arrRun)
+    if (($Mode -ne 'Check') -and $Check.Stage -and [string]$hashSettings[$Check.Stage]) {
+        $strFolderName = 'ClientHealthSetup-{0}' -f [guid]::NewGuid().ToString('N')
+        $hashSettings['StagedInstallSource'] = '%windir%\{0}' -f $strFolderName
+        if ($Mode -eq 'Repair') {
+            $strStage = $strFolderName
+            $hashFailed = Copy-ClientHealthSetup -Source ([string]$hashSettings[$Check.Stage]) -FolderName $strStage -ComputerName $arrStage `
+                -Credential $Credential -SetupFileOnly:([bool][string]$hashSettings['ManagementPoint'])
+            # A computer with a part of the files gets no repair.
+            foreach ($strName in @($arrTarget | Where-Object -FilterScript { $hashFailed.ContainsKey($_.ToLowerInvariant()) })) {
+                New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status 'RepairFailed' -ExitCode $script:ExitCodeFromStatus['RepairFailed'] `
+                    -Finding 'The install source was not copied to the computer. The log file has the reason.' -Local $boolLocal -Reason $hashFailed[$strName.ToLowerInvariant()]
+            }
+            $arrTarget = @($arrTarget | Where-Object -FilterScript { -not $hashFailed.ContainsKey($_.ToLowerInvariant()) })
+            if (-not $boolLocal) { $arrRun = @($arrTarget) }
+            if ($arrTarget.Count -eq 0) {
+                Remove-ClientHealthSetup -FolderName $strStage -ComputerName $arrStage -Credential $Credential
+                return
+            }
+        }
+    }
+    $objRun = Invoke-ClientHealthBlock -ScriptBlock $sbRun -Settings $hashSettings -ComputerName $arrRun -Credential $Credential -ThrottleLimit $ThrottleLimit
+    $hashError = $objRun.Error
+    if ($strStage) {
+        Remove-ClientHealthSetup -FolderName $strStage -ComputerName $arrStage -Credential $Credential
+    }
     foreach ($strName in $arrTarget) {
-        $objAnswer = $listAnswer | Where-Object -FilterScript { [string](Get-ClientHealthValue -InputObject $_ -Name 'PSComputerName') -eq $strName } | Select-Object -Last 1
+        $objAnswer = $objRun.Answer | Where-Object -FilterScript { [string](Get-ClientHealthValue -InputObject $_ -Name 'PSComputerName') -eq $strName } | Select-Object -Last 1
         if (($null -ne $objAnswer) -and ($Mode -eq 'Check') -and ($Check.Compare -is [scriptblock])) {
-            $objAnswer = & $Check.Compare $objAnswer $hashSettings $sbQuery | Select-Object -Last 1
+            $objAnswer = & $Check.Compare $objAnswer $hashSettings $sbQuery $sbProbe | Select-Object -Last 1
         }
         if ($null -eq $objAnswer) {
             $strMessage = 'The check returned no result.'

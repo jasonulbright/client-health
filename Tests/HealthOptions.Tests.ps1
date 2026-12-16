@@ -19,9 +19,23 @@ BeforeAll {
 }
 
 Describe 'Client setup' {
-    BeforeEach { Mock -CommandName Get-ItemProperty }
+    BeforeEach {
+        Mock -CommandName Get-ItemProperty
+        Mock -CommandName Invoke-CimMethod -MockWith { throw 'no client' }
+    }
+    It 'keeps the assigned site of the client, before the wanted site' {
+        Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ sSiteCode = 'CUR' } }
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01'; WantedSiteCode = 'ABC' } | Should -Be '/mp:mp01 SMSSITECODE=CUR'
+    }
+    It 'never uses the site of the SMS Provider' {
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01'; SiteCode = 'CAS' } | Should -Be '/mp:mp01 SMSSITECODE=AUTO'
+    }
+    It 'uses the site of the last installation when the client gives none' {
+        Mock -CommandName Get-ItemProperty -MockWith { [pscustomobject]@{ LastSuccessfulInstallParams = 'SMSSITECODE="OLD"' } }
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01' } | Should -Be '/mp:mp01 SMSSITECODE=OLD'
+    }
     It 'uses the management point and puts parameters before properties' {
-        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01.contoso.com'; SiteCode = 'ABC' } -Force |
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01.contoso.com'; WantedSiteCode = 'ABC' } -Force |
             Should -Be '/mp:mp01.contoso.com /forceinstall SMSSITECODE=ABC'
     }
     It 'uses the copied install source without a management point, and AUTO without a site code' {
@@ -30,12 +44,12 @@ Describe 'Client setup' {
     }
     It 'keeps the fallback status point and the DNS suffix of the last installation' {
         Mock -CommandName Get-ItemProperty -MockWith { [pscustomobject]@{ LastSuccessfulInstallParams = ' "/mp:mp01" FSP="fsp01.contoso.com" DNSSUFFIX="contoso.com" SMSSITECODE="OLD"' } }
-        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01'; SiteCode = 'ABC' } |
+        Get-ChSetupArgument -Settings @{ ManagementPoint = 'mp01'; WantedSiteCode = 'ABC' } |
             Should -Be '/mp:mp01 SMSSITECODE=ABC FSP=fsp01.contoso.com DNSSUFFIX=contoso.com'
     }
     It 'starts nothing in a dry run' {
         Mock -CommandName Start-Process
-        $objResult = Install-ChClient -Settings @{ ManagementPoint = 'mp01'; SiteCode = 'ABC'; WhatIf = $true }
+        $objResult = Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WantedSiteCode = 'ABC'; WhatIf = $true }
         $objResult.Status | Should -Be 'Issue'
         $objResult.Message | Should -BeLike 'What if: run ccmsetup.exe /mp:mp01*'
         Should -Invoke -CommandName Start-Process -Times 0
@@ -112,14 +126,50 @@ Describe 'ConfigMgr client' {
     }
     It 'reports a client that does not answer in root\ccm' {
         Mock -CommandName Get-CimInstance -MockWith { if ($ClassName -eq 'Win32_Service') { [pscustomobject]@{ State = 'Running'; StartMode = 'Auto' } } else { throw 'Invalid namespace' } }
-        $objResult = & $script:objDef.Test @{ ManagementPoint = 'mp01' }
+        $objResult = & $script:objDef.Test @{ ManagementPoint = 'mp01'; AnswerSeconds = 0 }
         $objResult.Status | Should -Be 'Issue'
         $objResult.Message | Should -BeLike '*broken*'
     }
     It 'installs a missing client in a dry run' {
         Mock -CommandName Get-CimInstance
-        $objResult = & $script:objDef.Repair @{ ManagementPoint = 'mp01'; SiteCode = 'ABC'; WhatIf = $true }
+        Mock -CommandName Get-ItemProperty
+        Mock -CommandName Invoke-CimMethod -MockWith { throw 'no client' }
+        $objResult = & $script:objDef.Repair @{ ManagementPoint = 'mp01'; WantedSiteCode = 'ABC'; WhatIf = $true }
         $objResult.Message | Should -BeLike 'What if: run ccmsetup.exe*SMSSITECODE=ABC'
+    }
+    It 'asks again before it calls the client broken' {
+        Mock -CommandName Get-Process
+        Mock -CommandName Start-Sleep
+        $script:intAsk = 0
+        Mock -CommandName Get-CimInstance -MockWith {
+            if ($ClassName -eq 'Win32_Service') { return [pscustomobject]@{ State = 'Running'; StartMode = 'Auto' } }
+            $script:intAsk++
+            if ($script:intAsk -lt 3) { throw 'not ready' }
+            [pscustomobject]@{ ClientVersion = '5.00.9000.1000' }
+        }
+        (& $script:objDef.Test @{ ManagementPoint = 'mp01' }).Status | Should -Be 'Healthy'
+        $script:intAsk = 0
+        (& $script:objDef.Repair @{ ManagementPoint = 'mp01'; WhatIf = $false }).Status | Should -Be 'Healthy'
+    }
+    It 'reports no fault when the services do not answer or setup runs' {
+        Mock -CommandName Get-Process
+        Mock -CommandName Get-CimInstance -MockWith { throw 'RPC' }
+        (& $script:objDef.Test @{ ManagementPoint = 'mp01' }).Status | Should -Be 'Error'
+        (& $script:objDef.Repair @{ ManagementPoint = 'mp01'; WhatIf = $false }).Status | Should -Be 'RepairFailed'
+        Mock -CommandName Get-Process -MockWith { [pscustomobject]@{ Id = 1 } }
+        (& $script:objDef.Test @{ ManagementPoint = 'mp01' }).Status | Should -Be 'NotRun'
+    }
+    It 'does not install again while the service is still starting' {
+        Mock -CommandName Get-Process
+        Mock -CommandName Get-CimInstance -MockWith { [pscustomobject]@{ State = 'Stopped'; StartMode = 'Auto' } }
+        Mock -CommandName Set-Service
+        Mock -CommandName Start-Service -MockWith { throw 'Time-out' }
+        Mock -CommandName Get-Service -MockWith { [pscustomobject]@{ Status = 'StartPending' } }
+        Mock -CommandName Start-Process
+        $objResult = & $script:objDef.Repair @{ ManagementPoint = 'mp01'; WhatIf = $false }
+        $objResult.Status | Should -Be 'RepairFailed'
+        $objResult.Message | Should -BeLike '*StartPending*'
+        Should -Invoke -CommandName Start-Process -Times 0
     }
 }
 
@@ -148,18 +198,23 @@ Describe 'Site assignment' {
         }
         Mock -CommandName Invoke-CimMethod -MockWith { [pscustomobject]@{ sSiteCode = 'XYZ' } }
     }
+    It 'does not take the site of the SMS Provider as the wanted site' {
+        (& $script:objDef.Test @{ SiteCode = 'ABC' }).Status | Should -Be 'Healthy'
+        (& $script:objDef.Repair @{ SiteCode = 'ABC'; WantedSiteCode = ''; WhatIf = $false }).Status | Should -Be 'RepairFailed'
+        Should -Invoke -CommandName Invoke-CimMethod -Times 0 -ParameterFilter { $MethodName -eq 'SetAssignedSite' }
+    }
     It 'reports a wrong site code with a repair' {
-        $objResult = & $script:objDef.Test @{ SiteCode = 'ABC' }
+        $objResult = & $script:objDef.Test @{ WantedSiteCode = 'ABC' }
         $objResult.Status | Should -Be 'Issue'
         $objResult.CanRepair | Should -BeTrue
         $objResult.Message | Should -BeLike '*site XYZ, not to ABC*'
     }
     It 'accepts the wanted site code, and any site code when none is wanted' {
-        (& $script:objDef.Test @{ SiteCode = 'xyz' }).Status | Should -Be 'Healthy'
-        (& $script:objDef.Test @{ SiteCode = '' }).Status | Should -Be 'Healthy'
+        (& $script:objDef.Test @{ WantedSiteCode = 'xyz' }).Status | Should -Be 'Healthy'
+        (& $script:objDef.Test @{ WantedSiteCode = '' }).Status | Should -Be 'Healthy'
     }
     It 'assigns nothing in a dry run' {
-        (& $script:objDef.Repair @{ SiteCode = 'ABC'; WhatIf = $true }).Message | Should -BeLike 'What if: assign the client to site ABC*'
+        (& $script:objDef.Repair @{ WantedSiteCode = 'ABC'; WhatIf = $true }).Message | Should -BeLike 'What if: assign the client to site ABC*'
         Should -Invoke -CommandName Invoke-CimMethod -Times 0 -ParameterFilter { $MethodName -eq 'SetAssignedSite' }
     }
 }
@@ -192,9 +247,24 @@ Describe 'Client database' {
         Add-Content -LiteralPath (Join-Path -Path $script:strClient -ChildPath 'Logs\CcmSqlCE.log') -Value (($strLine -replace 'Failed to open database', 'Failed to load object. Error 0x80041002') -f (Get-Date).AddMinutes(5))
         (& $script:objDef.Test @{ ErrorDays = 7 }).Message | Should -BeLike '*1 SQL CE error lines*'
     }
-    It 'reports a failed database check of ccmeval' {
+    It 'reports a failed database check of ccmeval with a repair' {
         Set-Content -LiteralPath (Join-Path -Path $script:strClient -ChildPath 'CcmEvalReport.xml') -Value '<ClientHealthReport><HealthChecks><HealthCheck ID="7B9F8FF6-EDF7-42CA-A67F-073A2E161C19">Failed</HealthCheck></HealthChecks></ClientHealthReport>'
-        (& $script:objDef.Test @{}).Message | Should -BeLike '*ccmeval says: Failed*'
+        $objResult = & $script:objDef.Test @{ ManagementPoint = 'mp01' }
+        $objResult.Message | Should -BeLike '*ccmeval says: Failed*'
+        $objResult.CanRepair | Should -BeTrue
+    }
+    It 'does not take an old report of ccmeval' {
+        $strReport = Join-Path -Path $script:strClient -ChildPath 'CcmEvalReport.xml'
+        Set-Content -LiteralPath $strReport -Value '<ClientHealthReport><HealthChecks><HealthCheck ID="7B9F8FF6-EDF7-42CA-A67F-073A2E161C19">Failed</HealthCheck></HealthChecks></ClientHealthReport>'
+        (Get-Item -LiteralPath $strReport).LastWriteTime = (Get-Date).AddDays(-30)
+        (& $script:objDef.Test @{ ManagementPoint = 'mp01' }).Status | Should -Be 'Healthy'
+    }
+    It 'reports log errors alone without a repair' {
+        $strLine = '<![LOG[Failed to open database]LOG]!><time="{0:HH:mm:ss}.000+000" date="{0:MM-dd-yyyy}" component="CcmSqlCE" context="" type="3" thread="1" file="a.cpp:1">'
+        Set-Content -LiteralPath (Join-Path -Path $script:strClient -ChildPath 'Logs\CcmSqlCE.log') -Value ($strLine -f (Get-Date).AddMinutes(5))
+        $objResult = & $script:objDef.Test @{ ErrorDays = 7; ManagementPoint = 'mp01' }
+        $objResult.Status | Should -Be 'Issue'
+        $objResult.CanRepair | Should -BeFalse
     }
 }
 
@@ -212,14 +282,54 @@ Describe 'Client identity' {
     It 'accepts one record of the computer' {
         (& $script:objDef.Compare (New-Answer) $script:hashSite { New-Record }).Status | Should -Be 'Healthy'
     }
-    It 'reports a client ID that the site has for another computer' {
-        $objResult = & $script:objDef.Compare (New-Answer) $script:hashSite { New-Record; New-Record -Name 'PC02' }
+    It 'offers the repair when another computer has the same client ID now' {
+        $objResult = & $script:objDef.Compare (New-Answer) $script:hashSite { New-Record; New-Record -Name 'PC02' } { param($Name) [pscustomobject]@{ Name = $Name; ClientId = $script:strId } }
         $objResult.Status | Should -Be 'Issue'
         $objResult.CanRepair | Should -BeTrue
-        $objResult.Message | Should -BeLike '*another computer: PC02*'
+        $objResult.Message | Should -BeLike '*computer PC02 has the same client ID now*'
     }
-    It 'reports an obsolete record' {
-        (& $script:objDef.Compare (New-Answer) $script:hashSite { New-Record -Obsolete 1 }).Message | Should -BeLike '*obsolete*'
+    It 'only reports a record of another name that the computer does not confirm' {
+        $arrProbe = @(
+            { throw 'offline' }
+            { [pscustomobject]@{ Name = 'PC01'; ClientId = $script:strId } }
+            { param($Name) [pscustomobject]@{ Name = $Name; ClientId = 'GUID:99999999-2222-3333-4444-555555555555' } }
+        )
+        foreach ($sbProbe in $arrProbe) {
+            $objResult = & $script:objDef.Compare (New-Answer) $script:hashSite { New-Record; New-Record -Name 'PC02' } $sbProbe
+            $objResult.Status | Should -Be 'Issue'
+            $objResult.CanRepair | Should -BeFalse
+        }
+    }
+    It 'only reports other records of the same name' {
+        $objResult = & $script:objDef.Compare (New-Answer) $script:hashSite {
+            New-Record
+            [pscustomobject]@{ Name = 'PC01'; SMSUniqueIdentifier = 'GUID:old'; Client = 1; Obsolete = 0 }
+        }
+        $objResult.Status | Should -Be 'Issue'
+        $objResult.CanRepair | Should -BeFalse
+    }
+    It 'reports an obsolete record without a repair' {
+        $objResult = & $script:objDef.Compare (New-Answer) $script:hashSite { New-Record -Obsolete 1 }
+        $objResult.Message | Should -BeLike '*obsolete*'
+        $objResult.CanRepair | Should -BeFalse
+    }
+    It 'finds no fault to repair when the client does not answer' {
+        Mock -CommandName Get-Process
+        Mock -CommandName Get-CimInstance -MockWith { throw 'Invalid namespace' }
+        $objResult = & $script:objDef.Test @{}
+        $objResult.Status | Should -Be 'Error'
+        $objResult.CanRepair | Should -BeFalse
+    }
+    It 'offers the repair for a missing client ID, not for a missing SMSCFG.ini alone' {
+        Mock -CommandName Get-Process
+        Mock -CommandName Test-Path -MockWith { $Path -like 'Cert:*' }
+        Mock -CommandName Get-ChildItem -MockWith { 1; 2 }
+        Mock -CommandName Get-CimInstance -MockWith { [pscustomobject]@{ ClientId = $script:strId } }
+        $objResult = & $script:objDef.Test @{}
+        $objResult.Status | Should -Be 'Issue'
+        $objResult.CanRepair | Should -BeFalse
+        Mock -CommandName Get-CimInstance -MockWith { [pscustomobject]@{ ClientId = '' } }
+        (& $script:objDef.Test @{}).CanRepair | Should -BeTrue
     }
     It 'keeps the local result when the site does not answer' {
         $objResult = & $script:objDef.Compare (New-Answer) $script:hashSite { throw 'no access' }
@@ -276,11 +386,18 @@ Describe 'Windows Update source' {
     BeforeEach {
         $script:hashMain = @{ WUServer = 'http://sup:8530'; WUStatusServer = 'http://sup:8530' }
         $script:hashAu = @{ UseWUServer = 1 }
+        $script:intFlags = 8197
+        $script:hashMdm = $null
         Mock -CommandName Get-CimInstance -MockWith {
-            if ($ClassName -eq 'CCM_SoftwareUpdatesClientConfig') { [pscustomobject]@{ Enabled = $true } } else { [pscustomobject]@{ ContentLocation = 'http://sup:8530' } }
+            switch ($ClassName) {
+                'CCM_CoMgmt_Configuration' { [pscustomobject]@{ CoManagementFlags = $script:intFlags } }
+                'CCM_SoftwareUpdatesClientConfig' { [pscustomobject]@{ Enabled = $true } }
+                default { [pscustomobject]@{ ContentLocation = 'http://sup:8530' } }
+            }
         }
         Mock -CommandName Get-ItemProperty -MockWith {
-            if ($LiteralPath -like '*\AU') { [pscustomobject]$script:hashAu } else { [pscustomobject]$script:hashMain }
+            if ($LiteralPath -like '*PolicyManager*') { if ($script:hashMdm) { [pscustomobject]$script:hashMdm } }
+            elseif ($LiteralPath -like '*\AU') { [pscustomobject]$script:hashAu } else { [pscustomobject]$script:hashMain }
         }
     }
     It 'accepts the software update point of the client' {
@@ -298,6 +415,37 @@ Describe 'Windows Update source' {
         $script:hashMain.SetPolicyDrivenUpdateSourceForQualityUpdates = 1
         (& $script:objDef.Test @{ UpdateServer = '' }).Message | Should -BeLike '*not complete (no value for Driver, Feature, Other updates)*'
     }
+    It 'leaves the source alone when Intune has the workload' {
+        $script:hashMain.WUServer = 'http://old:8530'
+        Mock -CommandName Set-ItemProperty
+        Mock -CommandName Remove-ItemProperty
+        foreach ($strCase in 'flags', 'mdm') {
+            $script:intFlags = 8197
+            $script:hashMdm = $null
+            if ($strCase -eq 'flags') { $script:intFlags = 8213 } else { $script:hashMdm = @{ DeferQualityUpdatesPeriodInDays = 3 } }
+            $objResult = & $script:objDef.Test @{ UpdateServer = '' }
+            $objResult.Status | Should -Be 'NotRun'
+            $objResult.CanRepair | Should -BeFalse
+            (& $script:objDef.Repair @{ UpdateServer = ''; WhatIf = $false }).Status | Should -Be 'NotRun'
+        }
+        Should -Invoke -CommandName Set-ItemProperty -Times 0
+        Should -Invoke -CommandName Remove-ItemProperty -Times 0
+    }
+    It 'only reports a partial scan source when no server is wanted' {
+        Mock -CommandName Get-CimInstance
+        $script:hashAu.UseUpdateClassPolicySource = 1
+        Mock -CommandName Remove-ItemProperty
+        $objResult = & $script:objDef.Test @{ UpdateServer = '' }
+        $objResult.Status | Should -Be 'Issue'
+        $objResult.CanRepair | Should -BeFalse
+        (& $script:objDef.Repair @{ UpdateServer = ''; WhatIf = $false }).Status | Should -Be 'NotRun'
+        Should -Invoke -CommandName Remove-ItemProperty -Times 0
+    }
+    It 'gives Error, not a wanted source, when the client does not answer' {
+        Mock -CommandName Get-CimInstance -MockWith { if ($ClassName -ne 'CCM_CoMgmt_Configuration') { throw 'WMI' } }
+        Mock -CommandName Get-Service -MockWith { [pscustomobject]@{ Status = 'Running' } }
+        (& $script:objDef.Test @{ UpdateServer = 'http://other:8530' }).Status | Should -Be 'Error'
+    }
     It 'sets nothing in a dry run' {
         Mock -CommandName Set-ItemProperty
         (& $script:objDef.Repair @{ UpdateServer = ''; WhatIf = $true }).Message | Should -BeLike 'What if:*http://sup:8530*'
@@ -310,6 +458,92 @@ Describe 'Missing Windows Installer files' {
         $objDef = Get-TestCheck -File '81-MissingInstallerFiles.check.ps1'
         $objDef.Test | Should -BeOfType [scriptblock]
         $objDef.Repair | Should -BeOfType [scriptblock]
+    }
+    It 'waits for msiexec with a limit' {
+        $objDef = Get-TestCheck -File '81-MissingInstallerFiles.check.ps1'
+        $objDef.Repair.ToString() | Should -Not -Match 'Start-Process[^\r\n]*-Wait'
+        $objAst = $objDef.Repair.Ast.Find({ param($Node) ($Node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($Node.Name -eq 'Wait-ChInstaller') }, $true)
+        . ([scriptblock]::Create($objAst.Extent.Text))
+        $objProcess = [pscustomobject]@{ Handle = 1; Limit = 0 }
+        $objProcess | Add-Member -MemberType ScriptMethod -Name 'WaitForExit' -Value { param($Milliseconds) $this.Limit = $Milliseconds; $false }
+        Wait-ChInstaller -Process $objProcess -Minutes 2 | Should -BeFalse
+        $objProcess.Limit | Should -Be 120000
+    }
+}
+
+Describe 'Test before repair' {
+    BeforeAll {
+        $strDir = Join-Path -Path $TestDrive -ChildPath 'RetestChecks'
+        [void](New-Item -Path $strDir -ItemType Directory -Force)
+        Set-Content -LiteralPath (Join-Path -Path $strDir -ChildPath '10-Again.check.ps1') -Value @'
+@{ Id = 'Again'; Name = 'Again'; Kind = 'ScriptBlock'; Default = $true; Retest = $true; Settings = @{ State = ''; CanRepair = $true }
+   Test = { param([hashtable]$Settings) if ($Settings.State -eq 'throw') { throw 'no' }; [pscustomobject]@{ Status = $Settings.State; Message = 'seen'; CanRepair = $Settings.CanRepair } }
+   Repair = { param([hashtable]$Settings) $null = $Settings; [pscustomobject]@{ Status = 'Repaired'; Message = 'done' } } }
+'@
+        $script:objAgain = @(Get-ClientHealthCheck -Path $strDir)[0]
+    }
+    It 'repairs only a fault that the test finds again' {
+        (Invoke-ClientHealthCheckRun -Check $script:objAgain -Mode Repair -CheckParameter @{ Again = @{ State = 'Issue' } }).Status | Should -Be 'Repaired'
+        $objRow = Invoke-ClientHealthCheckRun -Check $script:objAgain -Mode Repair -CheckParameter @{ Again = @{ State = 'Healthy' } }
+        $objRow.Status | Should -Be 'Healthy'
+        $objRow.Finding | Should -Be 'Not repaired: seen'
+        (Invoke-ClientHealthCheckRun -Check $script:objAgain -Mode Repair -CheckParameter @{ Again = @{ State = 'Issue'; CanRepair = $false } }).Finding | Should -BeLike 'Not repaired:*'
+        (Invoke-ClientHealthCheckRun -Check $script:objAgain -Mode Repair -CheckParameter @{ Again = @{ State = 'throw' } }).Status | Should -Be 'Error'
+    }
+    It 'is on for each check with a new repair' {
+        foreach ($strFile in '05-ConfigMgrClient', '08-SiteAssignment', '14-ClientVersion', '15-ClientDatabase', '16-ClientIdentity', '45-BitsJobs', '46-UpdateSource', '81-MissingInstallerFiles') {
+            (Get-TestCheck -File "$strFile.check.ps1").Retest | Should -BeTrue -Because $strFile
+        }
+    }
+}
+
+Describe 'Copy of the install source' {
+    BeforeAll {
+        $script:strWindows = $env:windir
+        $script:strSource = Join-Path -Path $TestDrive -ChildPath 'Source'
+        [void](New-Item -Path $script:strSource -ItemType Directory -Force)
+        Set-Content -LiteralPath (Join-Path -Path $script:strSource -ChildPath 'ccmsetup.exe') -Value 'x'
+    }
+    BeforeEach {
+        $env:windir = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+        [void](New-Item -Path (Join-Path -Path $env:windir -ChildPath 'ClientHealthSetup-old') -ItemType Directory -Force)
+        Mock -ModuleName ClientHealth -CommandName Get-Process
+    }
+    AfterEach { $env:windir = $script:strWindows }
+    It 'copies to a new folder below the Windows folder and removes old copies' {
+        InModuleScope ClientHealth -Parameters @{ Source = $script:strSource } {
+            param($Source)
+            (Copy-ClientHealthSetup -Source $Source -FolderName 'ClientHealthSetup-new' -SetupFileOnly).Count | Should -Be 0
+        }
+        Join-Path -Path $env:windir -ChildPath 'ClientHealthSetup-new\ccmsetup.exe' | Should -Exist
+        Join-Path -Path $env:windir -ChildPath 'ClientHealthSetup-old' | Should -Not -Exist
+    }
+    It 'returns a failed copy and does not stop' {
+        Mock -ModuleName ClientHealth -CommandName Copy-Item -MockWith { throw 'disk full' }
+        InModuleScope ClientHealth -Parameters @{ Source = $script:strSource } {
+            param($Source)
+            $hashFailed = Copy-ClientHealthSetup -Source $Source -FolderName 'ClientHealthSetup-new' -SetupFileOnly 3> $null
+            @($hashFailed.Values) | Should -Be 'disk full'
+        }
+    }
+    It 'gives a RepairFailed row when the copy fails' {
+        Mock -ModuleName ClientHealth -CommandName Copy-Item -MockWith { throw 'disk full' }
+        $objCheck = [pscustomobject]@{ Id = 'Copy'; Name = 'Copy'; ColumnTitle = 'Copy'; Kind = 'ScriptBlock'; Available = $true; CanRepair = $true; Retest = $false; Stage = 'InstallSource'
+            Settings = @{ InstallSource = $script:strSource; ManagementPoint = 'mp01' }; DetectsProblems = $true; Compare = $null; RepairDescription = ''; ManualAction = ''
+            Test = { }; Repair = { throw 'must not run' } }
+        $objRow = Invoke-ClientHealthCheckRun -Check $objCheck -Mode Repair 3> $null
+        $objRow.Status | Should -Be 'RepairFailed'
+        $objRow.Finding | Should -BeLike '*install source was not copied*'
+    }
+    It 'removes and copies nothing while client setup runs' {
+        Mock -ModuleName ClientHealth -CommandName Get-Process -MockWith { [pscustomobject]@{ Id = 1 } }
+        InModuleScope ClientHealth -Parameters @{ Source = $script:strSource } {
+            param($Source)
+            $null = Copy-ClientHealthSetup -Source $Source -FolderName 'ClientHealthSetup-new' -SetupFileOnly
+            Remove-ClientHealthSetup -FolderName 'ClientHealthSetup-old'
+        }
+        Join-Path -Path $env:windir -ChildPath 'ClientHealthSetup-old' | Should -Exist
+        Join-Path -Path $env:windir -ChildPath 'ClientHealthSetup-new' | Should -Not -Exist
     }
 }
 
