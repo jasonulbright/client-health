@@ -410,9 +410,10 @@ function Get-SelectedStateViolation {
         $strName = $objElement.GetAttribute('Name', $script:strXamlNamespace)
         $strGridStyle = Get-ResourceKey $objElement.GetAttribute('Style')
         $objRowStyle = $null
-        if ($strGridStyle -and $hashStyle.ContainsKey($strGridStyle)) {
-            $objRowSetter = Get-SetterChild -Node $hashStyle[$strGridStyle] -LeafPattern '^RowStyle$' | Select-Object -First 1
-            if ($objRowSetter) { $strRowKey = Get-ResourceKey $objRowSetter.GetAttribute('Value'); if ($strRowKey -and $hashStyle.ContainsKey($strRowKey)) { $objRowStyle = $hashStyle[$strRowKey] } }
+        if ($strGridStyle) {
+            # A grid style can take its row style from the style it is based on.
+            $strRowKey = Get-ResourceKey (Get-EffectiveSetterValue -Table $hashStyle -Key $strGridStyle -Property 'RowStyle')
+            if ($strRowKey -and $hashStyle.ContainsKey($strRowKey)) { $objRowStyle = $hashStyle[$strRowKey] }
         }
         if (-not $objRowStyle -or -not (Test-StateTrigger -Style $objRowStyle -Property 'IsSelected')) {
             [void]$listFound.Add(('{0}: DataGrid {1} has no row style with a blue Background and a white Foreground for IsSelected' -f $Source, $strName))
@@ -615,28 +616,41 @@ function Get-FieldLabelViolation {
     }
 }
 
-# True when a UI title is in Title Case: each word starts with a capital letter or a digit, except the small words in the
-# middle. A word of capitals (JSON) and a word with a dot (sms01.example.com) pass. The text may end with dots.
-function Test-TitleCase {
-    param([string]$Text)
-    $strClean = ($Text -replace '\.\.\.$', '').Trim()
-    if ([string]::IsNullOrWhiteSpace($strClean)) { return $true }
-    $arrSmall = @('a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'per', 'by', 'at', 'as', 'but', 'nor', 'with', 'from')
-    $arrWord = @($strClean -split '\s+')
-    for ($intIndex = 0; $intIndex -lt $arrWord.Count; $intIndex++) {
-        $strWord = $arrWord[$intIndex].Trim(',', ':', '(', ')')
-        # A word with no letter and no digit (an arrow, a bullet, a dash) is a symbol and has no case.
-        if (-not $strWord -or $strWord -cnotmatch '[A-Za-z0-9]') { continue }
-        # A version number (v1.2.3) has no case.
-        if ($strWord -cmatch '^v\d[\d.]*$') { continue }
-        $boolEdge = ($intIndex -eq 0 -or $intIndex -eq $arrWord.Count - 1)
-        if (-not $boolEdge -and ($arrSmall -contains $strWord)) { continue }
-        if ($strWord -cnotmatch '^[A-Z0-9#<\[\(]') { return $false }
+# The capitalized words of a UI text that sentence case does not permit: a word with one capital and small letters that does
+# not start a sentence and is not a proper name. A word of capitals (OU, DISM), a name with a capital inside (CcmExec) and a
+# file name (LocationServices.log) pass. A cmdlet name (Register-DnsClient) passes too. An allowed name is removed from the text first; its case must be exact.
+function Get-TitleCaseWord {
+    param([AllowEmptyString()][string]$Text)
+    # Proper names, product names and the names of Windows parts.
+    $arrName = @(
+        'Add or Remove Programs', 'Orphaned Windows Installer files', 'Active Directory', 'Active Setup', 'AppPackager Suite', 'Client Health', 'Configuration Manager',
+        'Disk Cleanup', 'Group Policy', 'Jason Ulbright', 'Microsoft Policy Platform', 'Policy Platform', 'Storage Sense',
+        'SMS Provider', 'Windows Installer', 'Windows Update', 'Persist content in the client cache', 'Visual C++', 'Registry.pol', 'Run keys', 'Uninstall strings', 'Software Center',
+        'ConfigMgr', 'Microsoft', 'Windows', 'Explorer'
+    )
+    # A sentence can name a control, a panel, a folder, a setting value or an option of another program. A label cannot.
+    $arrReference = @(
+        'Set credential', 'Enable actions', 'Dry run', 'Close anyway', 'Persist content in the client cache',
+        'Scan', 'Repair', 'Wait', 'Cancel', 'Run', 'Options', 'Actions', 'Automatic', 'Manual', 'Fix'
+    )
+    $strText = $Text
+    $boolSentence = ($Text -match '[.!?]\s*$' -or @($Text -split '\s+').Count -ge 6)
+    foreach ($strName in $arrName) { $strText = $strText -creplace ('(?<![\w-])' + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
+    if ($boolSentence) {
+        foreach ($strName in $arrReference) { $strText = $strText -creplace ('(?<=[\w,;)]\s|\()' + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
     }
-    return $true
+    # A panel name keeps its capital only where the text names the panel.
+    $strText = $strText -creplace '(?<=\b(the|The|select) )(Computers|Checks)(?![\w-])|(?<![\w-])(Computers|Checks)(?= (panel|view|folder)\b)', 'x'
+    foreach ($strSentence in ($strText -split '(?<=[.!?:])\s+|[\r\n]+|\{\d\}\s*')) {
+        $arrWord = @($strSentence -split '\s+' | Where-Object { $_ -cmatch '[A-Za-z]' })
+        for ($intIndex = 1; $intIndex -lt $arrWord.Count; $intIndex++) {
+            $strWord = $arrWord[$intIndex].Trim([char[]]'("''[]),.;:!?')
+            if ($strWord -cmatch '^[A-Z][a-z]+(-[a-z]+)*$') { $strWord }
+        }
+    }
 }
 
-# The titles of a XAML document that must be in Title Case: button content, tab and column headers, field labels, window
+# The titles of a XAML document: button content, tab and column headers, field labels, window
 # titles, check box, radio button and switch text. A binding or a name with a dot stays out.
 function Get-XamlTitle {
     param([string]$Text)

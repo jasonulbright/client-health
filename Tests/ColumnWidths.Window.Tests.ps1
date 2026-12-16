@@ -3,9 +3,9 @@
 # both themes (a session with a screen smaller than 1440x900 opens the window at the size of its screen), and every grid of every view is filled with two sets of rows: short rows that look like real cell text, and
 # one row whose every text is far too long. The test proves that
 #   - a column that does not take the free width fits its widest cell text (a short value in a wide column is the defect),
-#   - only the last column of a grid takes the free width (a column that does not take it never grows to fill the grid),
+#   - only the last column or a column that wraps its text takes the free width, and such a column fills the grid,
 #   - no other column is wider than 700 px,
-#   - a text that does not fit ends with an ellipsis (TextTrimming) and shows its full text as the tooltip,
+#   - a text that does not fit wraps or ends with an ellipsis, and shows its full text as the tooltip,
 #   - the grids do not scroll sideways with the short rows, also at the minimum size.
 param ()
 
@@ -72,7 +72,7 @@ BeforeAll {
                                 $index = $cell.Column.DisplayIndex
                                 $natural = Get-TextWidth $block $block.Text
                                 if ($block.Text.Length -lt 100) { if ($natural -gt [double]$widest[$index]) { $widest[$index] = $natural } }
-                                else { $trim[$index] = [pscustomobject]@{ Trimming = [string]$block.TextTrimming; Tooltip = [string]$block.ToolTip; Natural = $natural; Actual = $block.ActualWidth } }
+                                else { $trim[$index] = [pscustomobject]@{ Trimming = [string]$block.TextTrimming; Wrapping = [string]$block.TextWrapping; Height = $block.ActualHeight; Tooltip = [string]$block.ToolTip; Natural = $natural; Actual = $block.ActualWidth } }
                             }
                             $scroll = Get-VisualDescendants $grid | Where-Object { $_ -is [System.Windows.Controls.ScrollViewer] } | Select-Object -First 1
                             $count = $grid.Columns.Count
@@ -91,6 +91,7 @@ BeforeAll {
                                             Actual     = $col.ActualWidth
                                             IsAuto     = $col.Width.IsAuto
                                             IsStar     = $col.Width.IsStar
+                                            Wraps      = [bool](@($col.ElementStyle.Setters | Where-Object { $_.Property.Name -eq 'TextWrapping' -and [string]$_.Value -eq 'Wrap' }).Count)
                                             MinWidth   = $col.MinWidth
                                             MaxWidth   = $(if ($col.MaxWidth -ge 10000) { -1 } else { $col.MaxWidth })
                                             IsLast     = ($i -eq $count - 1)
@@ -139,12 +140,15 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
         $bad | Should -BeNullOrEmpty -Because ('columns wider than their content: ' + ($bad -join '; '))
     }
 
-    It 'has at most one column that takes the free width, and it is the last column' {
+    It 'gives the free width only to the last column or to columns that wrap, and they fill the grid' {
         $bad = @(foreach ($g in $script:Result.Short) {
                 $stars = @($g.Columns | Where-Object { $_.IsStar })
-                if ($stars.Count -gt 1 -or ($stars.Count -eq 1 -and -not $stars[0].IsLast)) { '{0}/{1}: {2}' -f $g.View, $g.Grid, (($stars | ForEach-Object { '"{0}"' -f $_.Header }) -join ', ') }
+                if (@($stars | Where-Object { -not $_.Wraps -and -not $_.IsLast }).Count -gt 0) { '{0}/{1}: {2}' -f $g.View, $g.Grid, (($stars | ForEach-Object { '"{0}"' -f $_.Header }) -join ', ') }
             })
         $bad | Should -BeNullOrEmpty -Because ('grids with columns that share the free width: ' + ($bad -join '; '))
+        $checks = @($script:Result.Short | Where-Object { $_.Grid -eq 'gridChecks' })[0]
+        ($checks.Columns | Measure-Object -Property Actual -Sum).Sum | Should -BeGreaterOrEqual ($checks.Width - 30)
+        @($checks.Columns | Where-Object { $_.Wraps }).Count | Should -Be 2
     }
     It 'makes no column wider than 700 px, also with a very long text' {
         $bad = @(foreach ($g in @($script:Result.Short) + @($script:Result.Long)) {
@@ -153,10 +157,14 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
         $bad | Should -BeNullOrEmpty -Because ('columns that are too wide: ' + ($bad -join '; '))
     }
 
-    It 'ends a long text with an ellipsis and shows the full text as its tooltip' {
+    It 'wraps a long text or ends it with an ellipsis, and shows the full text as its tooltip' {
         $bad = @(foreach ($g in $script:Result.Long) {
                 foreach ($c in $g.Columns | Where-Object { $_.Long }) {
-                    if ($c.Long.Trimming -ne 'CharacterEllipsis') { '{0}/{1} "{2}": trimming is {3}' -f $g.View, $g.Grid, $c.Header, $c.Long.Trimming }
+                    if ($c.Long.Wrapping -eq 'Wrap') {
+                        if ($c.Long.Height -lt 30) { '{0}/{1} "{2}": the text does not wrap' -f $g.View, $g.Grid, $c.Header }
+                        elseif ($c.Long.Tooltip -notlike 'A very long cell text*') { '{0}/{1} "{2}": no tooltip with the full text' -f $g.View, $g.Grid, $c.Header }
+                    }
+                    elseif ($c.Long.Trimming -ne 'CharacterEllipsis') { '{0}/{1} "{2}": trimming is {3}' -f $g.View, $g.Grid, $c.Header, $c.Long.Trimming }
                     elseif ($c.Long.Tooltip -notlike 'A very long cell text*') { '{0}/{1} "{2}": no tooltip with the full text' -f $g.View, $g.Grid, $c.Header }
                     elseif ($c.Long.Actual -ge $c.Long.Natural) { '{0}/{1} "{2}": the text is not shortened' -f $g.View, $g.Grid, $c.Header }
                 }

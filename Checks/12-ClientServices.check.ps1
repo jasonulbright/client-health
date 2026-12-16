@@ -12,7 +12,7 @@
 # CcmExec has its own check (ConfigMgr client service).
 @{
     Id = 'ClientServices'
-    Name = 'Client Services'
+    Name = 'Client services'
     ColumnTitle = 'Services'
     Description = 'Checks that the Windows services that the ConfigMgr client needs exist, are not disabled, and run when they start automatically.'
     Kind = 'ScriptBlock'
@@ -110,7 +110,7 @@
             $arrText = @($listState | ForEach-Object -Process { '{0} {1} {2}' -f $_.Name, $_.StartType, $_.State })
             return [pscustomobject]@{
                 Status = 'Healthy'
-                Message = ('All {0} services are in order: {1}.' -f $listState.Count, ($arrText -join '; '))
+                Message = ('Services in order: {0}: {1}.' -f $listState.Count, ($arrText -join '; '))
                 CanRepair = $false
                 Services = $listState.ToArray()
             }

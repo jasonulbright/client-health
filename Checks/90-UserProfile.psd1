@@ -1,7 +1,7 @@
 @{
     Id = 'UserProfile'
     Name = 'Stale and orphaned user profiles'
-    ColumnTitle = 'Stale Profiles'
+    ColumnTitle = 'Stale profiles'
     Description = 'Finds user profiles not used for 90 days, and orphaned profile registrations and folders.'
     Kind = 'Script'
     Script = '..\Scripts\Invoke-UserProfileCleanupRemote.ps1'

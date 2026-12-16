@@ -28,7 +28,7 @@ If no check is ticked, **Scan** shows a message and does nothing.
 
 ### Set the number of computers at the same time
 
-1. Enter a number from 1 to 256 in **Computers at the Same Time**. The default is 32.
+1. Enter a number from 1 to 256 in **Computers at the same time**. The default is 32.
 2. Select **Scan**. The tool saves the number.
 
 An entry that is not a number from 1 to 256 becomes 32.

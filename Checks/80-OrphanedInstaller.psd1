@@ -1,7 +1,7 @@
 @{
     Id = 'OrphanedInstaller'
     Name = 'Orphaned Windows Installer files'
-    ColumnTitle = 'Orphaned Installers'
+    ColumnTitle = 'Orphaned installers'
     Description = 'Finds .msi and .msp files in %windir%\Installer that no product or patch uses.'
     Kind = 'Script'
     Script = '..\Scripts\Find-OrphanedInstallerFiles.ps1'

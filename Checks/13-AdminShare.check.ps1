@@ -11,8 +11,8 @@
 # (Legacy) template, "Enable administrative shares", can also turn them off.
 @{
     Id = 'AdminShare'
-    Name = 'Administrative Shares'
-    ColumnTitle = 'Admin Share'
+    Name = 'Administrative shares'
+    ColumnTitle = 'Admin share'
     Description = 'Checks that the administrative shares ADMIN$ and the share of the Windows drive exist, as ConfigMgr tools and client push need.'
     Kind = 'ScriptBlock'
     Default = $true

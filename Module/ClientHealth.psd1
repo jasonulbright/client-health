@@ -20,6 +20,7 @@
         'Get-ClientHealthExitCode'
         'Get-ClientHealthDefaultReportPath'
         'Get-ClientHealthNameFromFile'
+        'Get-ClientHealthCountText'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

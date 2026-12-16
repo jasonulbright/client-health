@@ -18,8 +18,8 @@
     removes the folder C:\guide.
 
     The lab workstation needs PowerShell remoting from the capture window to the two computers that the scan reads, and the account of
-    the interactive session needs administrator rights on both. The capture scans, and it turns on Enable Actions for the action
-    images, but it only chooses Dry Run or Cancel in a confirmation dialog. It never chooses Run, so it changes no computer.
+    the interactive session needs administrator rights on both. The capture scans, and it turns on Enable actions for the action
+    images, but it only chooses Dry run or Cancel in a confirmation dialog. It never chooses Run, so it changes no computer.
 
 .PARAMETER CredentialScript
     A script that sets $LabCredential (a PSCredential). Keep it outside the repository.

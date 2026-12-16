@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4)](#requirements)
 [![License](https://img.shields.io/github/license/jasonulbright/client-health)](LICENSE)
 
-Check the health of the ConfigMgr client on one computer or on many computers. The tool has 21 checks. A scan runs 20 of them by default; Windows Update components reset is on demand. It works over WinRM and shows one row for each computer and one column for each check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable Actions** is on, and each one goes to an action log.
+Check the health of the ConfigMgr client on one computer or on many computers. The tool has 21 checks. A scan runs 20 of them by default; Windows Update components reset is on demand. It works over WinRM and shows one row for each computer and one column for each check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable actions** is on, and each one goes to an action log.
 
 ![Client Health after a scan of two computers](docs/images/computers-matrix.png)
 
@@ -38,7 +38,7 @@ The window connects with the Windows account that runs it, or with an alternate 
 
 1. Download the release zip from the [Releases](https://github.com/jasonulbright/client-health/releases) page and extract it.
 2. Run `start-clienthealth.ps1` with Windows PowerShell.
-3. On the Computers view, choose **Computer Names**, enter the names, and select **Scan**.
+3. On the Computers view, choose **Computer names**, enter the names, and select **Scan**.
 
 See [docs/getting-started.md](docs/getting-started.md) for the steps with images.
 

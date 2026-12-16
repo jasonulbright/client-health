@@ -28,7 +28,7 @@ Use it before each scan. Change the target type when the names come from another
 
 ### Check computers by name
 
-1. Select **Computer Names**.
+1. Select **Computer names**.
 2. Enter one or more names, separated by a comma or a space.
 3. Select **Scan**.
 
@@ -40,23 +40,23 @@ If the box is empty, the tool shows this message and starts no scan.
 
 ### Use an alternate credential
 
-1. Tick **Alternate Credential**.
-2. Select **Set Credential**, and enter the user name and the password of the account.
+1. Tick **Alternate credential**.
+2. Select **Set credential**, and enter the user name and the password of the account.
 3. Select **Scan** or **Repair**.
 
-The tool keeps the credential in memory only. It writes no password to a file. If you tick the box and give no credential, the tool shows a message. Select **Set Credential**, or clear the box.
+The tool keeps the credential in memory only. It writes no password to a file. If you tick the box and give no credential, the tool shows a message. Select **Set credential**, or clear the box.
 
 ## Options and settings of this page
 
 | Target type | Entry in the box | Notes |
 |---|---|---|
-| This Computer | None. The box is off. | Runs the checks on this computer with no WinRM. |
-| Computer Names | Names, separated by a comma or a space. | A single name of this computer also runs with no WinRM. |
-| List File | The path of a TXT or CSV file. Select **Browse** to choose it. | A TXT file has one name in each line. A line that starts with `#` is a comment. A CSV file needs a column named DNSHostName, FQDN, ComputerName, Name, Computer or HostName. |
-| AD Group | The name or the distinguished name of the group. | **Include Disabled Computer Accounts** adds the disabled accounts. |
-| OU | The distinguished name of the OU, for example `OU=Workstations,DC=contoso,DC=com`. | **Include Child OUs** is on by default. **Include Disabled Computer Accounts** adds the disabled accounts. |
+| This computer | None. The box is off. | Runs the checks on this computer with no WinRM. |
+| Computer names | Names, separated by a comma or a space. | A single name of this computer also runs with no WinRM. |
+| List file | The path of a TXT or CSV file. Select **Browse** to choose it. | A TXT file has one name in each line. A line that starts with `#` is a comment. A CSV file needs a column named DNSHostName, FQDN, ComputerName, Name, Computer or HostName. |
+| AD group | The name or the distinguished name of the group. | **Include disabled computer accounts** adds the disabled accounts. |
+| OU | The distinguished name of the OU, for example `OU=Workstations,DC=contoso,DC=com`. | **Include child OUs** is on by default. **Include disabled computer accounts** adds the disabled accounts. |
 
-The **Domain Controller** box sets the domain or the domain controller for the group and OU lookups. Leave it empty to use the domain of this computer. The tool saves the value.
+The **Domain controller** box sets the domain or the domain controller for the group and OU lookups. Leave it empty to use the domain of this computer. The tool saves the value.
 
 ## Limits
 
@@ -69,10 +69,10 @@ The **Domain Controller** box sets the domain or the domain controller for the g
 |---|---|---|
 | Enter one or more computer names. | The box is empty. | Enter at least one name. |
 | Select a list file that exists. | The path is empty or the file is missing. | Select **Browse** and choose the file. |
-| Enter the name or the distinguished name of the AD group. | The AD Group box is empty. | Enter the group. |
+| Enter the name or the distinguished name of the AD group. | The AD group box is empty. | Enter the group. |
 | Enter the distinguished name of the OU, for example OU=Workstations,DC=contoso,DC=com. | The OU box is empty. | Enter the distinguished name. |
-| Select Set Credential to give the alternate credential, or clear the box. | **Alternate Credential** is ticked with no credential. | Select **Set Credential**, or clear the box. |
-| The target source returned no computer. Check the target. | The group, the OU or the file holds no computer. | Check the entry and the **Domain Controller** box. |
+| Select Set credential to give the alternate credential, or clear the box. | **Alternate credential** is ticked with no credential. | Select **Set credential**, or clear the box. |
+| The target source returned no computer. Check the target. | The group, the OU or the file holds no computer. | Check the entry and the **Domain controller** box. |
 
 ## Links
 

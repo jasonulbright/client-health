@@ -463,7 +463,7 @@ end {
             if ($Settings.WhatIf) {
                 $objResult.Status = 'WhatIf'
             }
-            $objResult.Message = ('Restore: {0} file(s) moved back, {1} failed.' -f $intBack, $intFail)
+            $objResult.Message = ('Restore: {0} {2} moved back, {1} failed.' -f $intBack, $intFail, $(if ($intBack -eq 1) { 'file' } else { 'files' }))
             if ($intFail -gt 0) {
                 $objResult.Status = 'RestoreFailed'
                 $objResult.ExitCode = 2
@@ -601,7 +601,7 @@ end {
         foreach ($objOrphan in $listOrphan) {
             Write-RepairLog -Message ('Orphan: {0} ({1} MB) {2} | {3}' -f $objOrphan.Path, $objOrphan.SizeMB, $objOrphan.Subject, $objOrphan.Author)
         }
-        $strSummary = ('{0} orphan(s), {1} MB. {2} missing package(s).' -f $listOrphan.Count, $objResult.OrphanSizeMB, $listMissing.Count)
+        $strSummary = ('{0} {3}, {1} MB. {2} missing {4}.' -f $listOrphan.Count, $objResult.OrphanSizeMB, $listMissing.Count, $(if ($listOrphan.Count -eq 1) { 'orphan' } else { 'orphans' }), $(if ($listMissing.Count -eq 1) { 'package' } else { 'packages' }))
 
         if ([string]::IsNullOrEmpty($Settings.MoveTo) -or ($listOrphan.Count -eq 0)) {
             if (($listOrphan.Count -gt 0) -or ($listMissing.Count -gt 0)) {
@@ -641,7 +641,7 @@ end {
         if ($Settings.WhatIf) {
             $objResult.Status = 'WhatIf'
             $objResult.ExitCode = 1
-            $objResult.Message = ('What if: move {0} orphan(s) ({1} MB) to {2}.' -f $listOrphan.Count, $objResult.OrphanSizeMB, $strMoveTo)
+            $objResult.Message = ('What if: move {0} {3} ({1} MB) to {2}.' -f $listOrphan.Count, $objResult.OrphanSizeMB, $strMoveTo, $(if ($listOrphan.Count -eq 1) { 'orphan' } else { 'orphans' }))
             Write-RepairLog -Message $objResult.Message
             return $objResult
         }
@@ -695,7 +695,7 @@ end {
             }
         }
         $objResult.MovedTo = $strMoveTo
-        $objResult.Message = ('Moved {0} of {1} orphan(s) to {2}; {3} failed. Manifest: {4}. {5} missing package(s).' -f $intMoved, $listOrphan.Count, $strMoveTo, $intFailed, $strManifest, $listMissing.Count)
+        $objResult.Message = ('Moved {0} of {1} {6} to {2}; {3} failed. Manifest: {4}. {5} missing {7}.' -f $intMoved, $listOrphan.Count, $strMoveTo, $intFailed, $strManifest, $listMissing.Count, $(if ($listOrphan.Count -eq 1) { 'orphan' } else { 'orphans' }), $(if ($listMissing.Count -eq 1) { 'package' } else { 'packages' }))
         if ($intFailed -gt 0) {
             $objResult.Status = 'MoveFailed'
             $objResult.ExitCode = 2

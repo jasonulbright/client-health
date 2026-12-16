@@ -1,7 +1,7 @@
 @{
     Id = 'ComponentStore'
     Name = 'Component store (DISM and SFC)'
-    ColumnTitle = 'Component Store'
+    ColumnTitle = 'Component store'
     Description = 'Runs DISM /CheckHealth.'
     Kind = 'Script'
     Script = '..\Scripts\Repair-ComponentStore.ps1'

@@ -4,6 +4,16 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Write all window text, check names and column titles in sentence case.
+- Wrap the Description and Repair text of the Checks grid, and use the full width of the window.
+- Write the correct singular or plural after a count, for example "1 computer".
+- Name the Windows Update column "Update reset". It was "WSUS Cache".
+- Name the check "Orphaned Windows Installer files" correctly in the Low disk space text.
+- Show one label before a manual fix.
+- Make the confirmation window wider, so that the command sfc /scannow does not break across lines.
+
 ## [2026.12.15.0003] - 2026-12-15
 
 ## The app starts again, and a guide with images

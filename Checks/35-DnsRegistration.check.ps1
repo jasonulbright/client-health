@@ -7,7 +7,7 @@
 # not the right command for a DHCP client (it can block the DHCP server from updating the record).
 @{
     Id = 'DnsRegistration'
-    Name = 'DNS Registration'
+    Name = 'DNS registration'
     ColumnTitle = 'DNS'
     Description = 'Checks that the DNS host name of the computer resolves to an IP address that the computer owns.'
     Kind = 'ScriptBlock'

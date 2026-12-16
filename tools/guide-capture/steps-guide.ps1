@@ -1,6 +1,6 @@
 # The guide steps. main.ps1 dot-sources this file in the interactive session of the lab workstation.
 # $Capture holds the SMS Provider, the site code and the computer names (Invoke-GuideCapture.ps1).
-# The scan only reads. The capture turns on Enable Actions, but it chooses Dry Run or Cancel in a confirmation. No step presses Run,
+# The scan only reads. The capture turns on Enable actions, but it chooses Dry run or Cancel in a confirmation. No step presses Run,
 # so no step repairs a computer.
 $win = Start-App 'start-clienthealth.ps1' 'Client Health'
 Maximize-Win $win
@@ -25,7 +25,7 @@ function Select-FindingRow {
 function Write-DetailLog { foreach ($row in @(Get-MatrixRows)) { Select-El $row; Start-Sleep -Milliseconds 500; foreach ($line in @((Get-ElText (Get-El $win 'txtDetail')) -split "`r?`n")) { Log ('DATA ' + $line) } } }
 # The window log shows the account of each repair line. The images must not show it: Hide-LogTail scrolls the log to its first lines.
 function Hide-LogTail { $scroll = (Get-El $win 'txtLog').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if ($scroll.Current.VerticallyScrollable) { $scroll.SetScrollPercent(-1, 0) }; Start-Sleep -Milliseconds 300 }
-function Close-ResultWindows { foreach ($t in 'Dry Run Result', 'Repair Result', 'Repair Failed') { foreach ($w in @(Find-All $t)) { try { Invoke-El (Get-El $w 'btnPrimary') } catch { $null = $_ } } }; Start-Sleep -Milliseconds 400 }
+function Close-ResultWindows { foreach ($t in 'Dry run result', 'Repair result', 'Repair failed') { foreach ($w in @(Find-All $t)) { try { Invoke-El (Get-El $w 'btnPrimary') } catch { $null = $_ } } }; Start-Sleep -Milliseconds 400 }
 
 # A run with -Section starts the app with no saved settings. The sections 'first run' and 'options' set the SMS Provider and the
 # site code. When neither is selected, this part sets them instead, and it takes no image.
@@ -41,10 +41,10 @@ Section 'first run' {
     Shot $win 'start-first-run'
     Extra 'scan button' { Sample-El (Get-El $win 'btnScan') 'scan button normal'; Sample-El (Get-El $win 'btnViewComputers') 'sidebar button normal' }
     Expand-El (Get-El $win 'cmbTarget'); Start-Sleep -Milliseconds 500; Shot $win 'targets-type-list' -Hover
-    Click-El (Find-Role $win 'ListItem' 'Computer Names'); Start-Sleep -Milliseconds 600
+    Click-El (Find-Role $win 'ListItem' 'Computer names'); Start-Sleep -Milliseconds 600
     Invoke-El (Get-El $win 'btnScan'); Start-Sleep -Seconds 1
     $m = Find-Message 'Targets'; Shot $m 'targets-no-names'; Close-Message $m
-    Select-Target 'This Computer'
+    Select-Target 'This computer'
 }
 Section 'options' {
     Invoke-El (Get-El $win 'btnOptions'); $d = Find-Top 'Options' 10
@@ -57,7 +57,7 @@ Section 'options' {
     Invoke-El (Get-El $d 'btnOk'); Start-Sleep -Milliseconds 800
 }
 Section 'scan' {
-    Select-Target 'Computer Names'
+    Select-Target 'Computer names'
     Set-Text (Get-El $win 'txtTarget') ($Capture.Device + ', ' + $Capture.SecondDevice); Start-Sleep -Milliseconds 400
     Shot $win 'targets-computer-names'
     Invoke-El (Get-El $win 'btnScan'); Start-Sleep -Seconds 4; Shot $win 'scan-running' -Now
@@ -83,19 +83,19 @@ Section 'export' {
     $null = Select-FindingRow
     Shot $win 'exported'
 }
-# Enable Actions stays on from the section 'actions'. The steps choose Cancel or Dry Run and never Run.
+# Enable actions stays on from the section 'actions'. The steps choose Cancel or Dry run and never Run.
 Section 'actions' {
     Toggle-El (Get-El $win 'toggleActions'); Start-Sleep -Milliseconds 800
     $null = Select-FindingRow; Hide-LogTail
     Shot $win 'repair-actions-on'
-    Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm Action' 15
+    Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm action' 15
     Shot $dlg 'repair-confirm-dialog'
     Invoke-El (Get-El $dlg 'btnActionCancel'); Start-Sleep -Milliseconds 800
-    # A dry run from the confirmation dialog: it chooses Dry Run, never Run.
-    Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm Action' 15
+    # A dry run from the confirmation dialog: it chooses Dry run, never Run.
+    Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm action' 15
     Invoke-El (Get-El $dlg 'btnActionDryRun'); Start-Sleep -Seconds 3
-    $null = Wait-Until { @(Find-All 'Dry Run Result').Count -gt 0 } 900
-    $res = Find-Top 'Dry Run Result' 15; Start-Sleep -Milliseconds 600; Shot $res 'dry-run-result'
+    $null = Wait-Until { @(Find-All 'Dry run result').Count -gt 0 } 900
+    $res = Find-Top 'Dry run result' 15; Start-Sleep -Milliseconds 600; Shot $res 'dry-run-result'
     Log ('DATA notice: ' + (Get-ElText (Get-El $res 'txtMsg')))
     Close-ResultWindows; Wait-Idle
     $null = Select-FindingRow; Write-DetailLog; $null = Select-FindingRow; Hide-LogTail
@@ -104,8 +104,8 @@ Section 'actions' {
     $closeButton = Get-El $win 'Close'
     Invoke-El (Get-El $win 'btnDryRun'); Start-Sleep -Milliseconds 300
     Invoke-El $closeButton
-    $warn = Find-Top 'Work Still Running' 15
-    $null = Wait-Until { @(Find-All 'Dry Run Result').Count -gt 0 } 5
+    $warn = Find-Top 'Work still running' 15
+    $null = Wait-Until { @(Find-All 'Dry run result').Count -gt 0 } 5
     Close-ResultWindows
     Shot $warn 'repair-close-warning'
     Invoke-El (Get-El $warn 'btnWait'); Start-Sleep -Milliseconds 800
@@ -118,7 +118,7 @@ Section 'light' {
     Show-View 'btnViewChecks'; Hide-LogTail; Shot $win 'checks-light'
     Show-View 'btnViewComputers'
     Invoke-El (Get-El $win 'btnOptions'); $d = Find-Top 'Options' 10; Shot $d 'options-light'; Invoke-El (Get-El $d 'btnCancel'); Start-Sleep -Milliseconds 800
-    Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm Action' 15; Shot $dlg 'repair-confirm-light'; Invoke-El (Get-El $dlg 'btnActionCancel'); Start-Sleep -Milliseconds 800
+    Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm action' 15; Shot $dlg 'repair-confirm-light'; Invoke-El (Get-El $dlg 'btnActionCancel'); Start-Sleep -Milliseconds 800
     Toggle-El (Get-El $win 'toggleTheme'); Start-Sleep -Seconds 1
 }
 Section 'offline' {

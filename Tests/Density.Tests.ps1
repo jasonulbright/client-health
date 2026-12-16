@@ -51,10 +51,14 @@ Describe 'Compact density at 1080p' {
         }
     }
 
-    It 'gives every data grid one star column, so the columns use the width and no other column grows to fill it' {
+    It 'gives every data grid one star column, or wrapped star columns, so the columns use the width' {
         foreach ($g in @($script:Xaml.SelectNodes('//w:DataGrid', $script:Ns))) {
+            $name = $g.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
             $star = @($g.SelectNodes('.//w:DataGridTextColumn[contains(@Width, "*")] | .//w:DataGridTemplateColumn[contains(@Width, "*")]', $script:Ns))
-            $star.Count | Should -Be 1 -Because $g.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
+            $star.Count | Should -BeGreaterOrEqual 1 -Because $name
+            if ($star.Count -gt 1) {
+                foreach ($col in $star) { $col.GetAttribute('ElementStyle') | Should -Match 'GridCellWrapStyle' -Because $name }
+            }
         }
     }
 }

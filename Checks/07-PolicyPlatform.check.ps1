@@ -189,7 +189,7 @@
 
         $strVersion = ''
         if ($null -ne $objProduct) { $strVersion = $objProduct.Version }
-        $strSummary = ('Policy Platform {0}, {1} classes in root\Microsoft\PolicyPlatform, {2} services.' -f $strVersion, $intClass, $listService.Count)
+        $strSummary = ('Policy Platform {0}. Classes in root\Microsoft\PolicyPlatform: {1}. Services: {2}.' -f $strVersion, $intClass, $listService.Count)
         $strStatus = 'Healthy'
         $strMessage = $strSummary
         if ($listFinding.Count -gt 0) {

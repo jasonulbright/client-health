@@ -6,7 +6,7 @@
 #   (b) No font size, weight, style or text decoration depends on the theme. The titles of a connection box (site code,
 #       provider, site server) are bold and 14 pt or larger. Their values are not.
 #   (c) No banned word is in a tooltip, a UI string, the README or the user guide.
-#   (d) Every button takes the shared themed style. Titles are in Title Case, in the window and in the guide.
+#   (d) Every button takes the shared themed style. UI text is in sentence case, in the window and in the guide.
 #   (e) No window text shows the text of an exception.
 
 BeforeDiscovery {
@@ -407,7 +407,7 @@ Describe 'Fonts do not depend on the theme (b)' {
         foreach ($strName in 'txtComputerCount', 'txtAboutVersion') {
             $strShell | Should -Match ('x:Name="{0}"[^>]*FontWeight="SemiBold"' -f $strName)
         }
-        foreach ($strText in 'Configuration Manager Connection', 'About') {
+        foreach ($strText in 'Configuration Manager connection', 'About') {
             $strShell | Should -Match ('Text="{0}" Style="\{{StaticResource OptLabel\}}" FontSize="13" FontWeight="SemiBold"' -f $strText)
         }
     }
@@ -787,38 +787,52 @@ Describe 'Static XAML guards: button size, Opacity, resource brushes, Pester req
     }
 }
 
-Describe 'Titles are in Title Case (d)' {
+Describe 'UI text is in sentence case (d)' {
     BeforeAll {
         $script:arrViewTitle = @('Computers', 'Checks')
         $script:hashTitle = Get-UiTitleTable -Text @($script:arrOwnXamlDoc | ForEach-Object { $_.Text }) -ViewTitle $script:arrViewTitle
+        Import-Module (Join-Path $script:strRepoRoot 'Module\ClientHealth.psd1') -Force -DisableNameChecking
     }
 
-    It 'recognizes Title Case' {
-        Test-TitleCase 'Device List' | Should -BeTrue
-        Test-TitleCase 'Add to Collection...' | Should -BeTrue
-        Test-TitleCase 'Install Selected Pending Updates...' | Should -BeTrue
-        Test-TitleCase 'Last Active (UTC)' | Should -BeTrue
-        Test-TitleCase 'Export JSON' | Should -BeTrue
-        Test-TitleCase 'Client Health v1.2.3' | Should -BeTrue
-        Test-TitleCase 'Client health v1.2.3' | Should -BeFalse
-        Test-TitleCase 'Device list' | Should -BeFalse
-        Test-TitleCase 'Open log file' | Should -BeFalse
-        Test-TitleCase 'Add to collection...' | Should -BeFalse
-        Test-TitleCase 'enable Actions' | Should -BeFalse
+    It 'flags the title case text "<Text>"' -ForEach @(
+        @{ Text = 'Site Assignment' }, @{ Text = 'Provisioning Mode' }, @{ Text = 'Inventory Age' }, @{ Text = 'Client Services' },
+        @{ Text = 'Administrative Shares' }, @{ Text = 'DNS Registration' }, @{ Text = 'Open Log File' }, @{ Text = 'Dry Run Result' },
+        @{ Text = 'Confirm Action' }, @{ Text = 'Start Scan' }, @{ Text = 'Scan ended. Two Computers have a finding.' }
+    ) {
+        @(Get-TitleCaseWord -Text $Text).Count | Should -BeGreaterThan 0
     }
 
-    It 'skips bindings and the words On and Off' {
-        $strXaml = '<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><Button Content="{Binding Name}"/><Button Content="On"/><Button Content="Off"/><Button Content="Run Test"/><CheckBox Content="enable it"/><MenuItem Header="remove it..."/></Grid>'
-        $arrTitle = @(Get-XamlTitle -Text $strXaml)
-        $arrTitle.Count | Should -Be 3
-        $arrTitle | Should -Contain 'Run Test'
-        $arrTitle | Should -Contain 'enable it'
-        $arrTitle | Should -Contain 'remove it...'
+    It 'accepts the sentence case text "<Text>"' -ForEach @(
+        @{ Text = 'Site assignment' }, @{ Text = 'DNS registration' }, @{ Text = 'Include child OUs' }, @{ Text = 'Client Health' },
+        @{ Text = 'Windows Update components reset' }, @{ Text = 'Group Policy Registry.pol' }, @{ Text = 'Visual C++ runtimes' },
+        @{ Text = 'Choose the computers, then select Scan. A scan only reads.' }, @{ Text = 'Read LocationServices.log and set CcmExec to Automatic.' }
+    ) {
+        @(Get-TitleCaseWord -Text $Text) | Should -BeNullOrEmpty
     }
 
-    It 'has Title Case for every button, header, menu item, check box, field label and window title in <_.Source>' -ForEach $script:arrOwnXamlDocD {
-        $arrBad = @(Get-XamlTitle -Text $_.Text | Where-Object { -not (Test-TitleCase $_) })
+    It 'has sentence case in the XAML text of <_.Source>' -ForEach $script:arrOwnXamlDocD {
+        $arrBad = @(Get-XamlUiText -Text $_.Text | Where-Object { @(Get-TitleCaseWord -Text $_).Count -gt 0 })
         $arrBad | Should -BeNullOrEmpty
+    }
+
+    It 'has sentence case in every text of every check' {
+        $arrCheck = @(Get-ClientHealthCheck -Id 'All')
+        $arrCheck.Count | Should -BeGreaterThan 20
+        $arrBad = foreach ($objCheck in $arrCheck) {
+            foreach ($strField in 'Name', 'ColumnTitle', 'Description', 'RepairDescription', 'ManualAction') {
+                $strValue = [string]$objCheck.$strField
+                if (@(Get-TitleCaseWord -Text $strValue).Count -gt 0) { '{0}.{1}: {2}' -f $objCheck.Id, $strField, $strValue }
+            }
+        }
+        @($arrBad) | Should -BeNullOrEmpty -Because (@($arrBad) -join '; ')
+    }
+
+    It 'has sentence case in every text of the script (window titles, messages, lists and log lines)' {
+        # A XAML here-string is read as XAML above. A string with no space is a key, a path or a single word.
+        $arrText = @(Get-ScriptString -Path $script:strShellPath | Where-Object { $_ -match '\s' -and $_ -notmatch '^\s*<' -and $_ -ne 'HasFinding = True' })
+        $arrText.Count | Should -BeGreaterThan 60
+        $arrBad = @($arrText | Where-Object { @(Get-TitleCaseWord -Text $_).Count -gt 0 })
+        $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
     }
 
     It 'finds titles to check in the main window and the dialogs' {
@@ -828,52 +842,11 @@ Describe 'Titles are in Title Case (d)' {
         @(Get-XamlTitle -Text $script:objMainDoc.Text).Count | Should -BeGreaterThan 15
     }
 
-    It 'has Title Case in the title of every message box and picker of the script' {
+    It 'gives the two result dialogs and the confirmation their title as written' {
         $objAst = Get-ScriptAst -Path $script:strShellPath
-        $arrCall = @(Get-AstCommand -Ast $objAst -Name @('Show-ThemedMessage', 'Show-CollectionPickerDialog'))
-        $arrCall.Count | Should -BeGreaterThan 3
-        $arrBad = foreach ($objCall in $arrCall) {
-            $strTitle = Get-CommandParameterValue -Command $objCall -Name 'Title'
-            if (-not $strTitle) { 'line {0}: no Title' -f $objCall.Extent.StartLineNumber; continue }
-            if ($strTitle -notmatch "^'([^']*)'$") { 'line {0}: the title is not a fixed text: {1}' -f $objCall.Extent.StartLineNumber, $strTitle; continue }
-            if (-not (Test-TitleCase $Matches[1])) { $Matches[1] }
+        foreach ($strName in 'Show-ActionConfirmDialog', 'Show-ActionResultNotice') {
+            (Get-AstFunction -Ast $objAst -Name $strName).Extent.Text | Should -Match '\$dlg\.Title\s*=\s*\$Title'
         }
-        @($arrBad) | Should -BeNullOrEmpty
-    }
-
-    It 'sets the title of the action confirmation in Title Case through ConvertTo-TitleCaseText' {
-        $objAst = Get-ScriptAst -Path $script:strShellPath
-        $objFunction = Get-AstFunction -Ast $objAst -Name 'Show-ActionConfirmDialog'
-        $objFunction | Should -Not -BeNullOrEmpty
-        $objFunction.Extent.Text | Should -Match '\$dlg\.Title\s*=\s*ConvertTo-TitleCaseText\s+\$Title'
-        $objResult = Get-AstFunction -Ast $objAst -Name 'Show-ActionResultNotice'
-        $objResult.Extent.Text | Should -Match '\$dlg\.Title\s*=\s*ConvertTo-TitleCaseText\s+\$Title'
-    }
-
-    It 'turns each action name into a Title Case window title' {
-        $objAst = Get-ScriptAst -Path $script:strShellPath
-        $objFunction = Get-AstFunction -Ast $objAst -Name 'ConvertTo-TitleCaseText'
-        $objFunction | Should -Not -BeNullOrEmpty
-        . ([scriptblock]::Create($objFunction.Extent.Text))
-        $hashExpected = [ordered]@{
-            'Machine policy cycle'             = 'Machine Policy Cycle'
-            'Full hardware inventory'         = 'Full Hardware Inventory'
-            'Corrupt-inventory repair'        = 'Corrupt-Inventory Repair'
-            'Check 32-bit entries'            = 'Check 32-bit Entries'
-            'Remove from collection'          = 'Remove from Collection'
-            'Add to collection'               = 'Add to Collection'
-            'Install selected pending updates' = 'Install Selected Pending Updates'
-            'Uninstall application'           = 'Uninstall Application'
-            'Action result'                   = 'Action Result'
-            ''                                = ''
-        }
-        foreach ($strName in $hashExpected.Keys) {
-            (ConvertTo-TitleCaseText $strName) | Should -BeExactly $hashExpected[$strName]
-            Test-TitleCase (ConvertTo-TitleCaseText $strName) | Should -BeTrue
-        }
-        # The repair goes through the confirmation, and the result goes through the notice.
-        @(Get-AstCommand -Ast $objAst -Name 'Show-ActionConfirmDialog').Count | Should -BeGreaterOrEqual 1
-        @(Get-AstCommand -Ast $objAst -Name 'Show-ActionResultNotice').Count | Should -BeGreaterOrEqual 2
     }
 
     It 'uses the term SMS Provider and never the lower case form in the XAML text' {
@@ -881,11 +854,11 @@ Describe 'Titles are in Title Case (d)' {
         @($arrText | Where-Object { $_ -cmatch 'SMS provider' }) | Should -BeNullOrEmpty
     }
 
-    It 'writes the labels of the window in Title Case' {
+    It 'writes the labels of the window in sentence case' {
         $script:hashTitle.Count | Should -BeGreaterThan 15
         $script:hashTitle['computers'] | Should -Be 'Computers'
-        $script:hashTitle['open log file'] | Should -Be 'Open Log File'
-        $script:hashTitle['enable actions'] | Should -Be 'Enable Actions'
+        $script:hashTitle['open log file'] | Should -BeExactly 'Open log file'
+        $script:hashTitle['enable actions'] | Should -Be 'Enable actions'
     }
 
     It 'flags a heading of a page that has another case than the window' {
@@ -894,11 +867,11 @@ Describe 'Titles are in Title Case (d)' {
     }
 
     It 'flags a bold label of a page that has another case than the window' {
-        $hashTitle = @{ 'open log file' = 'Open Log File'; 'device' = 'Device' }
-        $strPage = "Select **Open log file** at the right.`nSelect **Open Log File**.`nThe **Device** panel and **device list** stay.`n"
+        $hashTitle = @{ 'open log file' = 'Open log file'; 'device' = 'Device' }
+        $strPage = "Select **Open Log File** at the right.`nSelect **Open log file**.`nThe **Device** panel and **device list** stay.`n"
         $arrBad = @(Get-DocLabelViolation -Text $strPage -Name 'p.md' -Title $hashTitle)
         $arrBad.Count | Should -Be 1
-        $arrBad[0] | Should -Match 'p\.md:1: Open log file should be Open Log File'
+        $arrBad[0] | Should -Match 'p\.md:1: Open Log File should be Open log file'
     }
 }
 

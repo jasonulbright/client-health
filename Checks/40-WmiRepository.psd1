@@ -1,7 +1,7 @@
 @{
     Id = 'WmiRepository'
     Name = 'WMI repository'
-    ColumnTitle = 'WMI Repo'
+    ColumnTitle = 'WMI repo'
     Description = 'Runs winmgmt /verifyrepository and test queries.'
     Kind = 'Script'
     Script = '..\Scripts\Repair-WmiRepository.ps1'

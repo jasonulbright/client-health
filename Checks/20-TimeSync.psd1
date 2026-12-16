@@ -1,7 +1,7 @@
 @{
     Id = 'TimeSync'
     Name = 'Time synchronization'
-    ColumnTitle = 'Time Sync'
+    ColumnTitle = 'Time sync'
     Description = 'Measures the time difference and checks the time source for the role.'
     Kind = 'Script'
     Script = '..\Scripts\Repair-TimeSync.ps1'

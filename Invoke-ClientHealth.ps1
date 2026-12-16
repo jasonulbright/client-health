@@ -311,7 +311,7 @@ end {
     if ($arrTarget.Count -eq 0) {
         Write-Verbose -Message 'No target: the checks run on this computer.'
     } else {
-        Write-Verbose -Message ('{0} target computer(s).' -f $arrTarget.Count)
+        Write-Verbose -Message ('{0}.' -f (Get-ClientHealthCountText -Count $arrTarget.Count -Noun 'target computer'))
     }
 
     # Checks.
@@ -352,7 +352,7 @@ end {
             Write-Warning -Message 'Out-GridView is not available in this PowerShell. Use -Gui or -Repair.'
         } else {
             $arrPick = @($arrResult | Select-Object -Property 'ComputerName', 'Check', 'Status', 'Finding', 'ProposedFix', 'CanRepair', 'ExitCode', 'CheckId' |
-                    Out-GridView -Title 'Client health: select the rows to repair, then click OK' -PassThru)
+                    Out-GridView -Title 'Client health: select the rows to repair, then select OK' -PassThru)
             foreach ($objPick in $arrPick) {
                 $objRow = $arrResult | Where-Object -FilterScript { ($_.ComputerName -eq $objPick.ComputerName) -and ($_.CheckId -eq $objPick.CheckId) } | Select-Object -First 1
                 if (($null -ne $objRow) -and $objRow.CanRepair) {
@@ -361,7 +361,7 @@ end {
             }
             $intSkipped = $arrPick.Count - $arrSelected.Count
             if ($intSkipped -gt 0) {
-                Write-Warning -Message ('{0} selected row(s) have no automatic repair and are skipped.' -f $intSkipped)
+                Write-Warning -Message ('Skipped {0} with no automatic repair.' -f (Get-ClientHealthCountText -Count $intSkipped -Noun 'selected row'))
             }
         }
     } elseif ($Repair) {

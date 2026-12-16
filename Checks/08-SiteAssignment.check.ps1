@@ -8,7 +8,7 @@
 # DNS or the site code of the client install).
 @{
     Id = 'SiteAssignment'
-    Name = 'Site Assignment'
+    Name = 'Site assignment'
     ColumnTitle = 'Site'
     Description = 'Checks that the ConfigMgr client has an assigned site code and a current management point.'
     Kind = 'ScriptBlock'

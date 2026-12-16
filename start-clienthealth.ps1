@@ -4,11 +4,11 @@
 
 .DESCRIPTION
     Sidebar navigation across two panels (Computers, Checks). The Computers panel holds the
-    targets, the Scan, Repair, Dry Run and Export Report buttons, the filter, the matrix grid
+    targets, the Scan, Repair, Dry run and Export report buttons, the filter, the matrix grid
     (one row for each computer and one column for each check) and the findings of the selected
     computer. The Checks panel lists the checks that the Checks folder holds.
 
-    The scan only reads. A repair changes the computers. It runs only when Enable Actions is on,
+    The scan only reads. A repair changes the computers. It runs only when Enable actions is on,
     after a confirmation, and each repair and each dry run goes to the action log with an action
     ID. The scan and the repair run in a background runspace, so the window stays usable. The
     tool uses the permissions of the signed-in user, or an alternate credential that it keeps in
@@ -211,25 +211,6 @@ function Write-ErrorLog {
     try { Write-Log -Message $Message -Level ERROR -Quiet } catch { $null = $_ }
 }
 
-# A window title in Title Case. The small words in the middle stay in lower case.
-function ConvertTo-TitleCaseText {
-    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
-    $small = @('a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'per', 'by', 'at', 'as', 'but', 'nor', 'with', 'from')
-    $words = @($Text -split ' ')
-    for ($i = 0; $i -lt $words.Count; $i++) {
-        $word = $words[$i]
-        if (-not $word -or ($i -gt 0 -and $small -contains $word)) { continue }
-        # Each part of a word with a hyphen starts with a capital, as in Corrupt-Inventory. A part after a digit (32-bit) stays.
-        $parts = @($word -split '-')
-        for ($p = 0; $p -lt $parts.Count; $p++) {
-            if (-not $parts[$p] -or ($p -gt 0 -and $word -notmatch '^[A-Za-z]')) { continue }
-            $parts[$p] = $parts[$p].Substring(0, 1).ToUpperInvariant() + $parts[$p].Substring(1)
-        }
-        $words[$i] = $parts -join '-'
-    }
-    return ($words -join ' ')
-}
-
 # === Title-bar drag fallback: SuiteCommon owns the hook ===
 Install-TitleBarDragFallback -Window $window
 
@@ -259,7 +240,7 @@ Initialize-SuiteTheme -Window $window `
 
 $__startIsDark = [bool]$global:Prefs['DarkMode']
 $toggleTheme.IsOn = $__startIsDark
-$txtThemeLabel.Text = if ($__startIsDark) { 'Dark Theme' } else { 'Light Theme' }
+$txtThemeLabel.Text = if ($__startIsDark) { 'Dark theme' } else { 'Light theme' }
 Update-SidebarButtonTheme
 
 # An action result notice is not modal: it stays open while the theme toggles. Every window that the main window owns takes the
@@ -273,8 +254,8 @@ function Update-OwnedWindowTheme {
 
 $toggleTheme.Add_Toggled({
     $isDark = [bool]$toggleTheme.IsOn
-    if ($isDark) { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Dark.Steel'); $txtThemeLabel.Text = 'Dark Theme' }
-    else         { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Light.Blue'); $txtThemeLabel.Text = 'Light Theme' }
+    if ($isDark) { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Dark.Steel'); $txtThemeLabel.Text = 'Dark theme' }
+    else         { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Light.Blue'); $txtThemeLabel.Text = 'Light theme' }
     Update-OwnedWindowTheme -Window $window -IsDark $isDark
     $global:Prefs['DarkMode'] = $isDark
     Save-ChPreferences -Prefs $global:Prefs
@@ -328,7 +309,7 @@ $script:BgGraveyard    = @()
 $script:StatusCellStyle = $null
 
 # The target kinds, in the order of the box.
-$script:TargetKinds = @('This Computer', 'Computer Names', 'List File', 'AD Group', 'OU')
+$script:TargetKinds = @('This computer', 'Computer names', 'List file', 'AD group', 'OU')
 
 # The text that a result status shows in a cell of the matrix.
 $script:CellText = @{
@@ -370,11 +351,11 @@ function Get-ThrottleValue {
 function Get-TargetControlState {
     param([Parameter(Mandatory)][string]$Kind)
     return @{
-        Text     = ($Kind -ne 'This Computer')
-        Browse   = ($Kind -eq 'List File')
+        Text     = ($Kind -ne 'This computer')
+        Browse   = ($Kind -eq 'List file')
         ChildOUs = ($Kind -eq 'OU')
-        Disabled = ($Kind -eq 'AD Group' -or $Kind -eq 'OU')
-        Server   = ($Kind -eq 'AD Group' -or $Kind -eq 'OU')
+        Disabled = ($Kind -eq 'AD group' -or $Kind -eq 'OU')
+        Server   = ($Kind -eq 'AD group' -or $Kind -eq 'OU')
     }
 }
 
@@ -393,20 +374,20 @@ function Get-TargetSetting {
     $hashTarget = @{ Server = $Server.Trim(); IncludeDisabled = $IncludeDisabled; Credential = $null }
     $strMessage = ''
     if ($UseAlternate) {
-        if ($null -eq $Credential) { return [pscustomobject]@{ IsValid = $false; Message = 'Select Set Credential to give the alternate credential, or clear the box.'; Target = $null } }
+        if ($null -eq $Credential) { return [pscustomobject]@{ IsValid = $false; Message = 'Select Set credential to give the alternate credential, or clear the box.'; Target = $null } }
         $hashTarget['Credential'] = $Credential
     }
     $strText = $Text.Trim()
     switch ($Kind) {
-        'Computer Names' {
+        'Computer names' {
             $arrName = @(ConvertTo-ComputerNameList -Text $strText)
             if ($arrName.Count -eq 0) { $strMessage = 'Enter one or more computer names.' } else { $hashTarget['ComputerName'] = $arrName }
         }
-        'List File' {
+        'List file' {
             $strPath = $strText.Trim('"')
             if ($strPath.Length -eq 0 -or -not (Test-Path -LiteralPath $strPath -PathType Leaf)) { $strMessage = 'Select a list file that exists.' } else { $hashTarget['ListPath'] = $strPath }
         }
-        'AD Group' {
+        'AD group' {
             if ($strText.Length -eq 0) { $strMessage = 'Enter the name or the distinguished name of the AD group.' } else { $hashTarget['ADGroup'] = $strText }
         }
         'OU' {
@@ -439,7 +420,10 @@ function Get-DetailText {
     $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
     foreach ($objResult in $arrOpen) {
         $strLine = '{0}: {1}. {2}' -f $objResult.Check, (Get-CellText -Status ([string]$objResult.Status)), $objResult.Finding
-        if (-not [string]::IsNullOrEmpty([string]$objResult.ProposedFix)) { $strLine = '{0} Fix: {1}' -f $strLine, $objResult.ProposedFix }
+        $strFix = [string]$objResult.ProposedFix
+        # A manual fix starts with 'Manual: '. It gets one label, not two.
+        if ($strFix.StartsWith('Manual: ')) { $strLine = '{0} Manual fix: {1}' -f $strLine, $strFix.Substring(8) }
+        elseif ($strFix) { $strLine = '{0} Fix: {1}' -f $strLine, $strFix }
         $listLine.Add($strLine)
     }
     if ($listLine.Count -eq 0) { $listLine.Add('Every check passed.') }
@@ -490,12 +474,12 @@ function Get-ConfirmCountText {
 function Get-CloseWarningText {
     param([Parameter(Mandatory)][ValidateSet('Scan', 'DryRun', 'Repair')][string]$Kind, [string]$ActionId = '')
     if ($Kind -eq 'DryRun') {
-        return 'A dry run is still running. A dry run changes nothing. Select Wait to keep the tool open, or Close Anyway to stop it.'
+        return 'A dry run is still running. A dry run changes nothing. Select Wait to keep the tool open, or Close anyway to stop it.'
     }
     if ($Kind -eq 'Repair') {
-        return ("A repair is still running (action {0}). Close Anyway stops the wait. The repair can stop before it is complete, and the result is not known. The action log gets a CLOSED line for it.{1}Select Wait to keep the tool open." -f $ActionId, [Environment]::NewLine)
+        return ("A repair is still running (action {0}). Close anyway stops the wait. The repair can stop before it is complete, and the result is not known. The action log gets a CLOSED line for it.{1}Select Wait to keep the tool open." -f $ActionId, [Environment]::NewLine)
     }
-    return 'A scan is still running. A scan changes nothing. Select Wait to keep the tool open, or Close Anyway to stop it.'
+    return 'A scan is still running. A scan changes nothing. Select Wait to keep the tool open, or Close anyway to stop it.'
 }
 
 # === The action log ===
@@ -568,7 +552,7 @@ function Get-RepairSummary {
     $arrBad = @($arrRow | Where-Object { $arrNotDone -contains [string]$_.Status })
     $intComputer = @($arrRow | Select-Object -ExpandProperty 'ComputerName' -Unique).Count
     $strVerb = $(if ($DryRun) { 'Dry run' } else { 'Repair' })
-    $strSummary = '{0} of {1} computers ended. {2} results, {3} not done.' -f $strVerb, $intComputer, $arrRow.Count, $arrBad.Count
+    $strSummary = '{0} of {1} ended. {2}, {3} not done.' -f $strVerb, (Get-ClientHealthCountText -Count $intComputer -Noun 'computer'), (Get-ClientHealthCountText -Count $arrRow.Count -Noun 'result'), $arrBad.Count
     $arrStep = @($arrRow | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, (Get-CellText -Status ([string]$_.Status)) })
     $arrDetail = @($arrBad | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, $_.Finding })
     return [pscustomobject]@{ Succeeded = ($arrBad.Count -eq 0); Summary = $strSummary; Steps = $arrStep; Detail = $arrDetail; Count = $arrRow.Count; Failed = $arrBad.Count }
@@ -801,7 +785,7 @@ function Update-ControlState {
     $toggleActions.IsEnabled   = $idle
 }
 
-# A tick in the matrix changes the Repair and Dry Run buttons.
+# A tick in the matrix changes the Repair and Dry run buttons.
 $script:BulkTick = $false
 $tblMatrix.Add_ColumnChanged({ param($s, $e) if (($e.Column.ColumnName -eq 'Selected') -and -not $script:BulkTick) { Update-ControlState } })
 
@@ -832,7 +816,7 @@ function Update-StatusBarSummary {
     $parts = @()
     if ($tblMatrix.Rows.Count -gt 0) {
         $intFinding = @($tblMatrix.Rows | Where-Object { [bool]$_['HasFinding'] }).Count
-        $parts += ('{0} computers, {1} with a finding' -f $tblMatrix.Rows.Count, $intFinding)
+        $parts += ('{0}, {1} with a finding' -f (Get-ClientHealthCountText -Count $tblMatrix.Rows.Count -Noun 'computer'), $intFinding)
     } else {
         $parts += 'Choose the computers and select Scan'
     }
@@ -989,7 +973,7 @@ function Invoke-Scan {
     Save-ChPreferences -Prefs $global:Prefs
     $script:RunCheckId = $arrCheckId
     $script:WorkKind = 'Scan'
-    Add-LogLine ('Scan: {0} checks, {1} computers at the same time.' -f $arrCheckId.Count, $intThrottle)
+    Add-LogLine ('Scan: {0}, {1} at the same time.' -f (Get-ClientHealthCountText -Count $arrCheckId.Count -Noun 'check'), (Get-ClientHealthCountText -Count $intThrottle -Noun 'computer'))
     Start-BackgroundWork -Title 'Scanning' -Step 'Starting.' -Work $script:WorkScript `
         -Arguments @{ Kind = 'Scan'; Target = $setting.Target; CheckId = $arrCheckId; Credential = $setting.Target['Credential']; ThrottleLimit = $intThrottle } `
         -OnDone {
@@ -1004,13 +988,13 @@ function Invoke-Scan {
             if ($State.ErrorMsg) { [void](Show-ThemedMessage -Owner $window -Title 'Scan' -Message (Get-RunFailureText -Title 'Scan' -State $State) -Icon Error); return }
             $intFinding = @($tblMatrix.Rows | Where-Object { [bool]$_['HasFinding'] }).Count
             $strCancel = $(if ($State.Cancel) { ' Cancelled before the end.' } else { '' })
-            Add-LogLine ('Scan ended. {0} computers, {1} with a finding.{2}' -f $tblMatrix.Rows.Count, $intFinding, $strCancel)
+            Add-LogLine ('Scan ended. {0}, {1} with a finding.{2}' -f (Get-ClientHealthCountText -Count $tblMatrix.Rows.Count -Noun 'computer'), $intFinding, $strCancel)
             Update-StatusBarSummary
         }
 }
 
 # === Repair and dry run ===
-# Every repair follows the same path: the switch must be on, a dialog names the computers, the person picks Run or Dry Run, the
+# Every repair follows the same path: the switch must be on, a dialog names the computers, the person picks Run or Dry run, the
 # work runs in the background, and the result goes to the window log, the tool log and the action log. A dry run changes nothing.
 function Set-ActionsEnabled {
     param([Parameter(Mandatory)][bool]$Enabled)
@@ -1054,11 +1038,11 @@ function Invoke-Repair {
     foreach ($objGroup in @($arrRow | Group-Object -Property 'Check')) {
         $objCheck = $script:AllCheck | Where-Object { $_.Name -eq $objGroup.Name } | Select-Object -First 1
         $strFix = $(if ($null -ne $objCheck) { [string]$objCheck.RepairDescription } else { '' })
-        $listLine.Add(('{0} on {1} computers: {2}' -f $objGroup.Name, $objGroup.Count, $strFix))
+        $listLine.Add(('{0} on {1}: {2}' -f $objGroup.Name, (Get-ClientHealthCountText -Count $objGroup.Count -Noun 'computer'), $strFix))
     }
     $boolDry = [bool]$DryRun
     if (-not $boolDry) {
-        $strChoice = Show-ActionConfirmDialog -Title 'Confirm Action' -Message ('Repair every finding on the ticked computers. The repair scripts change the computers.{0}{0}{1}' -f [Environment]::NewLine, ($listLine -join [Environment]::NewLine)) -Computer $arrComputer
+        $strChoice = Show-ActionConfirmDialog -Title 'Confirm action' -Message ('Repair every finding on the ticked computers. The repair scripts change the computers.{0}{0}{1}' -f [Environment]::NewLine, ($listLine -join [Environment]::NewLine)) -Computer $arrComputer
         if ($strChoice -eq 'Cancel') { Add-LogLine 'Repair: cancelled in the confirmation. Nothing was changed.'; return }
         $boolDry = ($strChoice -eq 'DryRun')
     }
@@ -1071,7 +1055,7 @@ function Invoke-Repair {
     $intThrottle = Get-ThrottleValue -Text ([string]$txtThrottle.Text)
     $script:WorkKind = 'Repair'
     $objCredential = $(if ([bool]$chkAltCred.IsChecked) { $script:Credential } else { $null })
-    Start-BackgroundWork -Title $(if ($boolDry) { 'Dry Run' } else { 'Repairing' }) -Step 'Starting.' -Work $script:WorkScript `
+    Start-BackgroundWork -Title $(if ($boolDry) { 'Dry run' } else { 'Repairing' }) -Step 'Starting.' -Work $script:WorkScript `
         -Arguments @{ Kind = 'Repair'; Rows = $arrRow; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
         -OnDone {
             param($State)
@@ -1087,13 +1071,13 @@ function Invoke-Repair {
                 Write-ErrorLog ('Repair failed: {0}' -f $State.ErrorMsg)
                 $recFail = New-ActionRecord -Action 'Repair' -Computer $run.ComputerName -DryRun $run.DryRun -Outcome 'FAILED' -ActionId $run.ActionId -Summary 'The run stopped. The log file has the reason.' -Detail @([string]$State.ErrorMsg)
                 Write-ActionResult -Record $recFail
-                Show-ActionResultNotice -Title 'Repair Failed' -Message 'The run stopped. The log file has the reason.' -Icon Error
+                Show-ActionResultNotice -Title 'Repair failed' -Message 'The run stopped. The log file has the reason.' -Icon Error
                 return
             }
             $sum = Get-RepairSummary -Row @($State.Result) -DryRun $run.DryRun
             $recEnd = New-ActionRecord -Action 'Repair' -Computer $run.ComputerName -DryRun $run.DryRun -Outcome $(if ($sum.Succeeded) { 'OK' } else { 'FAILED' }) -ActionId $run.ActionId -Summary $sum.Summary -Step $sum.Steps -Detail $sum.Detail
             Write-ActionResult -Record $recEnd
-            $strTitle = $(if ($run.DryRun) { 'Dry Run Result' } else { 'Repair Result' })
+            $strTitle = $(if ($run.DryRun) { 'Dry run result' } else { 'Repair result' })
             Show-ActionResultNotice -Title $strTitle -Message ('{0} Action ID {1}.' -f $sum.Summary, $run.ActionId) -Icon $(if ($sum.Succeeded) { 'Info' } else { 'Error' })
         }
 }
@@ -1143,7 +1127,7 @@ $btnSetCred.Add_Click({
 $btnBrowse.Add_Click({
     $dlgOpen = New-Object -TypeName 'Microsoft.Win32.OpenFileDialog'
     $dlgOpen.Filter = 'Computer lists (*.txt;*.csv)|*.txt;*.csv|All files (*.*)|*.*'
-    if ($dlgOpen.ShowDialog($window)) { $cmbTarget.SelectedItem = 'List File'; $txtTarget.Text = $dlgOpen.FileName }
+    if ($dlgOpen.ShowDialog($window)) { $cmbTarget.SelectedItem = 'List file'; $txtTarget.Text = $dlgOpen.FileName }
 })
 $txtFilter.Add_TextChanged({ Update-Filter })
 $chkOnlyFindings.Add_Click({ Update-Filter })
@@ -1165,7 +1149,7 @@ $btnChecksReload.Add_Click({
     $hashKeep = @{}
     foreach ($objRow in $tblCheck.Rows) { $hashKeep[[string]$objRow['Id']] = [bool]$objRow['Selected'] }
     Initialize-CheckList -Keep $hashKeep
-    Add-LogLine ('{0} checks in the Checks folder.' -f $script:AllCheck.Count)
+    Add-LogLine ('{0} in the Checks folder.' -f (Get-ClientHealthCountText -Count $script:AllCheck.Count -Noun 'check'))
 })
 
 $btnOpenLog.Add_Click({
@@ -1327,13 +1311,13 @@ function Show-OptionsDialog {
         <Border Grid.Column="1" Grid.Row="0" Background="{DynamicResource MahApps.Brushes.Gray8}"/>
         <Grid Grid.Column="2" Grid.Row="0" Margin="20,16,20,16">
             <StackPanel x:Name="paneConnection" Visibility="Visible">
-                <TextBlock Text="Configuration Manager Connection" Style="{StaticResource OptLabel}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                <TextBlock Text="Configuration Manager connection" Style="{StaticResource OptLabel}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,10"/>
                 <TextBlock Text="SMS Provider (FQDN)" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,4,0,2"/>
                 <TextBox x:Name="txtSmsProvider" FontSize="12" Padding="6,4,6,4"
                          Controls:TextBoxHelper.Watermark="For example sms01.example.com" AutomationProperties.Name="SMS Provider" ToolTip="Enter the fully qualified domain name of the SMS Provider computer. This is optional."/>
-                <TextBlock Text="Site Code" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
+                <TextBlock Text="Site code" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtSiteCode" FontSize="12" Padding="6,4,6,4"
-                         Controls:TextBoxHelper.Watermark="For example XYZ. Optional." Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Site Code" ToolTip="Enter the three-character site code of the site. This is optional."/>
+                         Controls:TextBoxHelper.Watermark="For example XYZ. Optional." Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Site code" ToolTip="Enter the three-character site code of the site. This is optional."/>
                 <TextBlock Text="Client Health connects to the computers with the Windows account that runs it, or with the alternate credential that you set in the Computers panel. It stores no password and reads no site. The site code and the SMS Provider are optional. The footer of the suite shows them. The account needs local administrator rights on each computer (WinRM). Only a repair makes changes."
                            FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"
                            Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
@@ -1411,7 +1395,7 @@ function Show-ActionConfirmDialog {
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="Confirm Action" Width="560" SizeToContent="Height" MinWidth="460"
+    Title="Confirm action" Width="640" SizeToContent="Height" MinWidth="460"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     GlowBrush="{DynamicResource MahApps.Brushes.Accent}"
     NonActiveGlowBrush="{DynamicResource MahApps.Brushes.Accent}"
@@ -1537,10 +1521,10 @@ function Show-ActionConfirmDialog {
         <TextBlock x:Name="txtActionMessage" Grid.Row="1" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,12"/>
         <TextBlock Grid.Row="2" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,16"
                    Foreground="{DynamicResource MahApps.Brushes.Gray1}"
-                   Text="Dry Run shows what the repair scripts would change. It changes nothing. Run and Dry Run both go to the action log."/>
+                   Text="Dry run shows what the repair scripts would change. It changes nothing. Run and Dry run both go to the action log."/>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="btnActionRun"    Content="Run"     Style="{StaticResource DialogAccentButton}" ToolTip="Repair the computers now and write the result to the action log."/>
-            <Button x:Name="btnActionDryRun" Content="Dry Run" Style="{StaticResource DialogButton}" ToolTip="Show what the repair would change, without a change."/>
+            <Button x:Name="btnActionDryRun" Content="Dry run" Style="{StaticResource DialogButton}" ToolTip="Show what the repair would change, without a change."/>
             <Button x:Name="btnActionCancel" ToolTip="Close the dialog and run nothing." Content="Cancel"  Style="{StaticResource DialogButton}" IsCancel="True" IsDefault="True"/>
         </StackPanel>
     </Grid>
@@ -1549,7 +1533,7 @@ function Show-ActionConfirmDialog {
     [xml]$dx = $dlgXaml
     $dlg = [System.Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dx))
     $dlg.Owner = $window
-    $dlg.Title = ConvertTo-TitleCaseText $Title
+    $dlg.Title = $Title
     Install-TitleBarDragFallback -Window $dlg
     Set-DialogTheme -Dialog $dlg
     $dlg.FindName('txtComputerCount').Text = Get-ConfirmCountText -Computer @($Computer)
@@ -1577,7 +1561,7 @@ function Show-ActionResultNotice {
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="Action Result" Width="460" MinHeight="140" SizeToContent="Height"
+    Title="Action result" Width="460" MinHeight="140" SizeToContent="Height"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     ShowActivated="False" ShowInTaskbar="False" ResizeMode="NoResize" ShowIconOnTitleBar="False"
     GlowBrush="{DynamicResource MahApps.Brushes.Accent}"
@@ -1710,7 +1694,7 @@ function Show-ActionResultNotice {
     Install-TitleBarDragFallback -Window $dlg
     $dlg.Owner = $window
     Set-DialogTheme -Dialog $dlg
-    $dlg.Title = ConvertTo-TitleCaseText $Title
+    $dlg.Title = $Title
     $dlg.FindName('txtIcon').Text = $(if ($Icon -eq 'Error') { [string][char]0x2716 } else { [string][char]0x2139 })
     $dlg.FindName('txtMsg').Text = $Message
     $dlg.FindName('btnPrimary').Add_Click({ param($s, $e) [System.Windows.Window]::GetWindow($s).Close() })
@@ -1735,7 +1719,7 @@ function Show-CloseWarningDialog {
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="Work Still Running" Width="520" MinHeight="180" SizeToContent="Height"
+    Title="Work still running" Width="520" MinHeight="180" SizeToContent="Height"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     ResizeMode="NoResize" ShowIconOnTitleBar="False"
     GlowBrush="{DynamicResource MahApps.Brushes.Accent}"
@@ -1860,7 +1844,7 @@ function Show-CloseWarningDialog {
         <TextBox x:Name="txtMsg" ToolTip="The text of the message." Grid.Row="0" Grid.Column="1" FontSize="13" TextWrapping="Wrap" IsReadOnly="True" BorderThickness="0" Background="Transparent" VerticalAlignment="Center"/>
         <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button x:Name="btnWait" Content="Wait" IsDefault="True" IsCancel="True" Style="{StaticResource DialogAccentButton}" ToolTip="Keep the tool open until the work ends."/>
-            <Button x:Name="btnCloseAnyway" Content="Close Anyway" Style="{StaticResource DialogButton}" ToolTip="Close the tool now, even if the work is not complete."/>
+            <Button x:Name="btnCloseAnyway" Content="Close anyway" Style="{StaticResource DialogButton}" ToolTip="Close the tool now, even if the work is not complete."/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -1884,9 +1868,9 @@ $txtThrottle.Text = [string](Get-ThrottleValue -Text ([string]$global:Prefs['Thr
 $txtServer.Text = [string]$global:Prefs['Server']
 # The values that the caller passed (Invoke-ClientHealth.ps1 -Gui) fill the target box. The last one wins.
 if ($PSBoundParameters.ContainsKey('Server'))           { $txtServer.Text = $Server }
-if ($PSBoundParameters.ContainsKey('ComputerName'))     { $cmbTarget.SelectedItem = 'Computer Names'; $txtTarget.Text = (@($ComputerName) -join ', ') }
-if ($PSBoundParameters.ContainsKey('ComputerListPath')) { $cmbTarget.SelectedItem = 'List File';      $txtTarget.Text = $ComputerListPath }
-if ($PSBoundParameters.ContainsKey('ADGroup'))          { $cmbTarget.SelectedItem = 'AD Group';       $txtTarget.Text = $ADGroup }
+if ($PSBoundParameters.ContainsKey('ComputerName'))     { $cmbTarget.SelectedItem = 'Computer names'; $txtTarget.Text = (@($ComputerName) -join ', ') }
+if ($PSBoundParameters.ContainsKey('ComputerListPath')) { $cmbTarget.SelectedItem = 'List file';      $txtTarget.Text = $ComputerListPath }
+if ($PSBoundParameters.ContainsKey('ADGroup'))          { $cmbTarget.SelectedItem = 'AD group';       $txtTarget.Text = $ADGroup }
 if ($PSBoundParameters.ContainsKey('SearchBase'))       { $cmbTarget.SelectedItem = 'OU';             $txtTarget.Text = $SearchBase }
 Initialize-CheckList
 
@@ -1937,12 +1921,12 @@ $window.Add_Loaded({
     elseif ($script:Site.Reason) { Add-LogLine ('No site data folder: {0}' -f $script:Site.Reason) }
     Update-ControlState
     Update-StatusBarSummary
-    Add-LogLine 'Client Health ready. Choose the computers, then select Scan. The tool only reads until you turn on Enable Actions.'
+    Add-LogLine 'Client Health ready. Choose the computers, then select Scan. The tool only reads until you turn on Enable actions.'
     Add-LogLine ('Log file: {0}' -f $script:ToolLogPath)
 })
 
 # Suite update notice: one shared daily lookup across the suite tools; the launcher installs.
-$null = Start-SuiteUpdateNotice -Path $PSScriptRoot -OnResult { param($u) if ($u.Available) { Add-LogLine ('Suite update available: v{0}. Update from the AppPackager Suite Launcher.' -f $u.Latest) } }
+$null = Start-SuiteUpdateNotice -Path $PSScriptRoot -OnResult { param($u) if ($u.Available) { Add-LogLine ('Suite update available: v{0}. Update from the AppPackager Suite launcher.' -f $u.Latest) } }
 $script:OwnsProcess = Test-ScriptOwnsProcess -ScriptPath $PSCommandPath -CommandLineArgs @([Environment]::GetCommandLineArgs())
 [void]$window.ShowDialog()
 try { Stop-Transcript | Out-Null } catch { $null = $_ }

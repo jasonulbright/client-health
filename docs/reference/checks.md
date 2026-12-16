@@ -18,27 +18,27 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 
 | Id | Check | Column title | Repair |
 |---|---|---|---|
-| ConfigMgrClient | ConfigMgr client service | `CM Client Svc` | Yes |
-| CcmCache | ConfigMgr client cache | `CCMCache` | Yes |
+| ConfigMgrClient | ConfigMgr client service | `Client service` | Yes |
+| CcmCache | ConfigMgr client cache | `Client cache` | Yes |
 | PolicyPlatform | Microsoft Policy Platform | `MPP` | Yes |
-| SiteAssignment | Site Assignment | `Site` | Manual |
-| ProvisioningMode | Provisioning Mode | `Provisioning` | Yes |
-| PendingReboot | Pending restart | `Pending Restart` | Manual |
-| InventoryAge | Inventory Age | `Inventory` | Yes |
-| ClientServices | Client Services | `Services` | Yes |
-| AdminShare | Administrative Shares | `Admin Share` | Manual |
-| TimeSync | Time synchronization | `Time Sync` | Yes |
-| SecureChannel | Domain secure channel | `Domain Secure Channel` | Yes |
-| DnsRegistration | DNS Registration | `DNS` | Manual |
-| WmiRepository | WMI repository | `WMI Repo` | Yes |
+| SiteAssignment | Site assignment | `Site` | Manual |
+| ProvisioningMode | Provisioning mode | `Provisioning` | Yes |
+| PendingReboot | Pending restart | `Pending restart` | Manual |
+| InventoryAge | Inventory age | `Inventory` | Yes |
+| ClientServices | Client services | `Services` | Yes |
+| AdminShare | Administrative shares | `Admin share` | Manual |
+| TimeSync | Time synchronization | `Time sync` | Yes |
+| SecureChannel | Domain secure channel | `Domain secure channel` | Yes |
+| DnsRegistration | DNS registration | `DNS` | Manual |
+| WmiRepository | WMI repository | `WMI repo` | Yes |
 | RegistryPol | Group Policy Registry.pol | `Registry.pol` | Yes |
-| ComponentStore | Component store (DISM and SFC) | `Component Store` | Yes |
-| MsvcRuntime | Visual C++ runtimes | `MSVC Runtimes` | Manual |
-| UnquotedPath | Unquoted program paths (CWE-428) | `Unquoted Paths` | Yes |
-| DiskSpace | Low disk space | `Disk Space` | Manual |
-| OrphanedInstaller | Orphaned Windows Installer files | `Orphaned Installers` | Yes |
-| UserProfile | Stale and orphaned user profiles | `Stale Profiles` | Yes |
-| WindowsUpdateReset | Windows Update components reset | `WSUS Cache` | Yes, on demand |
+| ComponentStore | Component store (DISM and SFC) | `Component store` | Yes |
+| MsvcRuntime | Visual C++ runtimes | `MSVC runtimes` | Manual |
+| UnquotedPath | Unquoted program paths (CWE-428) | `Unquoted paths` | Yes |
+| DiskSpace | Low disk space | `Disk space` | Manual |
+| OrphanedInstaller | Orphaned Windows Installer files | `Orphaned installers` | Yes |
+| UserProfile | Stale and orphaned user profiles | `Stale profiles` | Yes |
+| WindowsUpdateReset | Windows Update components reset | `Update reset` | Yes, on demand |
 
 "Manual" means the tool has no repair. The Fix line of the finding says what to do by hand.
 
@@ -67,7 +67,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: repairs the product with Windows Installer, then compiles `ExtendedStatus.mof`. When the computer has no repair source, the finding says so. The Fix line then says to repair or reinstall the ConfigMgr client.
 - Settings: `SampleClassCount` (default 5), the number of classes that the check tests.
 
-## Site Assignment
+## Site assignment
 
 - Id: `SiteAssignment`.
 - Looks for: the assigned site code and the current management point of the client.
@@ -75,7 +75,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: none. The Fix line names the logs and the steps to check, for example `LocationServices.log`, `ClientIDManagerStartup.log`, the boundary group and `SetAssignedSite`.
 - Settings: none.
 
-## Provisioning Mode
+## Provisioning mode
 
 - Id: `ProvisioningMode`.
 - Looks for: a client that stays in provisioning mode. The client does not process policy in this mode. See [External references](../external-references.md).
@@ -91,7 +91,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: none. The Fix line says to restart the computer in a maintenance window.
 - Settings: none.
 
-## Inventory Age
+## Inventory age
 
 - Id: `InventoryAge`.
 - Looks for: the date of the last hardware inventory report of the client (`InventoryActionStatus` in `root\ccm\InvAgt`).
@@ -99,7 +99,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: triggers the hardware inventory schedule with `TriggerSchedule`.
 - Settings: `MaxDays` (default 7). Zero checks nothing.
 
-## Client Services
+## Client services
 
 - Id: `ClientServices`.
 - Looks for: the Windows services that the ConfigMgr client needs.
@@ -107,7 +107,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: sets the start type and starts the service. It cannot repair a service that is missing.
 - Settings: `AutomaticServices` (default `winmgmt,RpcSs,LanmanServer`), `AutomaticOrManualServices` (default `BITS,wuauserv`).
 
-## Administrative Shares
+## Administrative shares
 
 - Id: `AdminShare`.
 - Looks for: the shares `ADMIN$` and the share of the system drive. The ConfigMgr client push and many tools need them.
@@ -131,7 +131,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: `nltest /sc_reset`. A restart can be needed after a repair of the secure channel. See [External references](../external-references.md).
 - Settings: none.
 
-## DNS Registration
+## DNS registration
 
 - Id: `DnsRegistration`.
 - Looks for: the A record of the computer in DNS.

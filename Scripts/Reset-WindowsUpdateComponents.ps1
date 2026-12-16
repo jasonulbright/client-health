@@ -413,7 +413,7 @@ end {
             }
             $objResult.Status = 'WhatIf'
             $objResult.ExitCode = 1
-            $objResult.Message = ('What if: remove {0} BITS job(s), stop {1}, delete {2}\qmgr*.dat, rename {3}' -f $intJobs, ($arrService -join ', '), $strQmgr, ($arrFolder -join ' and '))
+            $objResult.Message = ('What if: remove BITS jobs: {0}; stop {1}, delete {2}\qmgr*.dat, rename {3}' -f $intJobs, ($arrService -join ', '), $strQmgr, ($arrFolder -join ' and '))
             if ($Settings.ResetServiceSecurity) {
                 $objResult.Message += ', reset the bits and wuauserv security descriptors'
             }
@@ -436,7 +436,7 @@ end {
                 $arrJobs = @(Get-BitsTransfer -AllUsers -ErrorAction Stop)
                 $arrJobs | Remove-BitsTransfer -ErrorAction Stop
                 $objResult.BitsJobsRemoved = $arrJobs.Count
-                Write-RepairLog -Message ('Removed {0} BITS job(s).' -f $arrJobs.Count)
+                Write-RepairLog -Message ('Removed {0} BITS {1}.' -f $arrJobs.Count, $(if ($arrJobs.Count -eq 1) { 'job' } else { 'jobs' }))
             } catch {
                 Write-RepairLog -Level 'Warning' -Message ('Get-BitsTransfer did not work ({0}). Trying bitsadmin /reset /allusers.' -f $_.Exception.Message)
                 $objRun = Invoke-RepairNative -FilePath (Join-Path -Path $env:windir -ChildPath 'System32\bitsadmin.exe') -ArgumentList @('/reset', '/allusers')

@@ -8,7 +8,7 @@ This page lists every folder and file that the tool writes.
 |---|---|
 | `ClientHealth.prefs.json` | The settings: DarkMode, SiteCode, SMSProvider, ThrottleLimit and Server. |
 | `ClientHealth.windowstate.json` | The active view and the size and position of the window. |
-| `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open Log File** opens it. |
+| `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open log file** opens it. |
 | `Logs\ClientHealth-startup-<yyyyMMdd-HHmmss>.txt` | The transcript of the start of the tool. |
 | `Logs\ClientHealth-crash-<yyyyMMdd-HHmmss>.txt` | The error of an unhandled exception. It is written only when one occurs. |
 
@@ -30,7 +30,7 @@ The tool appends to the file. The encoding is UTF-8 without a byte order mark. E
 | StartedAt | The local time, `yyyy-MM-dd HH:mm:ss`. |
 | ActionId | Eight hexadecimal characters. The result notice shows the same id. |
 | Account | The Windows account that ran the action. |
-| Computer(s) | The computers of the action. |
+| Computer | The computers of the action. |
 | Action | `Repair`. |
 | Mode | `Dry run` or `Run`. |
 | Outcome | `STARTED`, `OK`, `FAILED` or `CLOSED`. |

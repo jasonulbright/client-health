@@ -39,7 +39,7 @@ After a scan, the tool ticks the Repair box of each computer that has a finding 
 ### Filter the matrix
 
 - Enter text in **Filter** to show only the computers whose name contains the text, or that have a finding that contains it.
-- Tick **Only Computers With a Finding** to hide the computers where every check passed.
+- Tick **Only computers with a finding** to hide the computers where every check passed.
 
 ![The matrix with only the computers that have a finding](../images/computers-only-findings.png)
 
@@ -47,8 +47,8 @@ After a scan, the tool ticks the Repair box of each computer that has a finding 
 
 ### Tick computers for a repair
 
-- Select **Tick All With a Finding** to tick every computer that has a finding.
-- Select **Clear Ticks** to clear all boxes.
+- Select **Tick all with a finding** to tick every computer that has a finding.
+- Select **Clear ticks** to clear all boxes.
 - Tick or clear one box in the **Repair** column.
 
 Only a computer with a repairable finding can be ticked. See [Repair](repair.md).
@@ -61,7 +61,7 @@ A computer that WinRM cannot reach gets one `Connection` row. Its result is Offl
 
 ### Work in the light theme
 
-Turn the **Dark Theme** switch off in the sidebar to use the light theme. The tool saves the choice.
+Turn the **Dark theme** switch off in the sidebar to use the light theme. The tool saves the choice.
 
 ![The Computers view in the light theme](../images/computers-light.png)
 
@@ -93,7 +93,7 @@ See [Status values](../reference/status-values.md) for the exit codes.
 |---|---|---|
 | WinRM did not answer. The log file has the reason. | The computer is off, the name is wrong, or WinRM is blocked. | Check the name and WinRM. See [Troubleshooting](../troubleshooting.md). |
 | The account is not an administrator on this computer. Most checks return NotRun. | The account has no local administrator rights. | Use an account with these rights, or set an alternate credential. |
-| The run stopped. The log file has the reason. | The scan failed before it ended. | Select **Open Log File** and look at the last lines. |
+| The run stopped. The log file has the reason. | The scan failed before it ended. | Select **Open log file** and look at the last lines. |
 | Tick one or more checks in the Checks panel. | No check is ticked. | Tick a check on the Checks view. |
 
 ## Links

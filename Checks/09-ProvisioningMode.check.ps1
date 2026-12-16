@@ -9,7 +9,7 @@
 # registry value alone does not take the client out of the mode, so this check never writes it.
 @{
     Id = 'ProvisioningMode'
-    Name = 'Provisioning Mode'
+    Name = 'Provisioning mode'
     ColumnTitle = 'Provisioning'
     Description = 'Finds a ConfigMgr client that is in provisioning mode for longer than a task sequence needs, so that it does not process policy.'
     Kind = 'ScriptBlock'

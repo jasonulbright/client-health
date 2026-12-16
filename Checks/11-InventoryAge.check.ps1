@@ -7,7 +7,7 @@
 # 7 days, so 7 days is the default limit.
 @{
     Id = 'InventoryAge'
-    Name = 'Inventory Age'
+    Name = 'Inventory age'
     ColumnTitle = 'Inventory'
     Description = 'Finds a ConfigMgr client whose last hardware inventory report is older than the limit.'
     Kind = 'ScriptBlock'

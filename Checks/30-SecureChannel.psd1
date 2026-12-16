@@ -1,7 +1,7 @@
 @{
     Id = 'SecureChannel'
     Name = 'Domain secure channel'
-    ColumnTitle = 'Domain Secure Channel'
+    ColumnTitle = 'Domain secure channel'
     Description = 'Checks the secure channel of the computer with nltest /sc_query.'
     Kind = 'Script'
     Script = '..\Scripts\Repair-DomainSecureChannel.ps1'

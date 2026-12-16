@@ -98,7 +98,7 @@ With more than one row, the exit code is the most severe code, in this order: 2,
 
 ## Limits
 
-- The command line has no Enable Actions switch. `-Repair` is the switch.
+- The command line has no Enable actions switch. `-Repair` is the switch.
 - The command line does not write an action log. Use the window for the action log.
 
 ## Troubleshooting

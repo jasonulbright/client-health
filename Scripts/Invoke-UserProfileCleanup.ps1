@@ -130,7 +130,7 @@ try {
     Write-UserProfileCleanupLog -LogPath $LogPath -Level INFO -Message ('Start: limit {0} days, scope {1}, detect only {2}, 64-bit process {3}' -f $Days, ($Scope -join ','), [bool]$DetectOnly, [Environment]::Is64BitProcess)
     foreach ($intPass in 1..2) {
         $arrItem = @(Get-UserProfileCleanupItem -MaxAgeDays $Days -ExcludeAccount $ExcludeAccounts -IncludeAccount $IncludeAccounts -Kind $Scope)
-        Write-UserProfileCleanupLog -LogPath $LogPath -Level INFO -Message ('Pass {0}: {1} item(s)' -f $intPass, $arrItem.Count)
+        Write-UserProfileCleanupLog -LogPath $LogPath -Level INFO -Message ('Pass {0}: {1} {2}' -f $intPass, $arrItem.Count, $(if ($arrItem.Count -eq 1) { 'item' } else { 'items' }))
         if ($intPass -eq 1) {
             $intFound = $arrItem.Count
         }
