@@ -8,7 +8,7 @@
     Id = 'BitsJobs'
     Name = 'Stuck BITS Jobs'
     ColumnTitle = 'BITS Jobs'
-    Description = 'Finds BITS transfer jobs in the Error or TransientError state that did not change for a long time.'
+    Description = 'Finds BITS transfer jobs that stopped with an error and did not change for a long time.'
     Kind = 'ScriptBlock'
     Default = $true
     DetectsProblems = $true
@@ -16,7 +16,7 @@
     Settings = @{
         MinAgeHours = 24
     }
-    RepairDescription = 'Cancel the stuck jobs with Remove-BitsTransfer. The program that made a job can make it again.'
+    RepairDescription = 'Cancel the stuck jobs. The program that made a job can make it again.'
 
     Test = {
         param([hashtable]$Settings)

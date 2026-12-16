@@ -207,7 +207,7 @@ Describe 'Stuck BITS jobs' {
         }
         Mock -CommandName Remove-BitsTransfer -RemoveParameterType 'BitsJob' -MockWith { throw 'Access is denied.' }
         $objResult = & $script:objDef.Repair @{ MinAgeHours = 24; WhatIf = $false }
-        $objResult.Status | Should -Be 'Repaired' -Because "$($objResult.Message) $($objResult.ErrorText)"
+        $objResult.Status | Should -Be 'Repaired' -Because $objResult.Message
         Should -Invoke -CommandName Unregister-ScheduledTask -Times 1
     }
     It 'cancels nothing in a dry run' {

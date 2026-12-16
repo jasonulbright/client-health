@@ -1350,7 +1350,7 @@ function Show-OptionsDialog {
                          Controls:TextBoxHelper.Watermark="For example XYZ. Optional." Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Site Code" ToolTip="Enter the three-character site code of the site. This is optional."/>
                 <TextBlock Text="Client Install Source" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtInstallSource" FontSize="12" Padding="6,4,6,4"
-                         Controls:TextBoxHelper.Watermark="Empty: the Client folder of the site" AutomationProperties.Name="Client Install Source" ToolTip="Enter the folder that has ccmsetup.exe. Leave it empty to use the Client folder of the site server."/>
+                         Controls:TextBoxHelper.Watermark="Empty: the folder on the site server" AutomationProperties.Name="Client Install Source" ToolTip="Enter the folder that has ccmsetup.exe. Leave it empty to use the client installation folder of the site server."/>
                 <TextBlock Text="Client Version" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtClientVersion" FontSize="12" Padding="6,4,6,4"
                          Controls:TextBoxHelper.Watermark="Empty: the version of the site" Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Client Version" ToolTip="Enter the client version that the computers must have. Leave it empty to use the client version of the site."/>
