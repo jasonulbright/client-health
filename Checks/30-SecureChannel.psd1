@@ -1,6 +1,6 @@
 @{
     Id = 'SecureChannel'
-    Name = 'Domain secure channel'
+    Name = 'Domain Secure Channel'
     ColumnTitle = 'Domain Secure Channel'
     Description = 'Checks the secure channel of the computer with nltest /sc_query.'
     Kind = 'Script'

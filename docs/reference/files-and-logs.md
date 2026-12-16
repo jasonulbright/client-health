@@ -12,7 +12,7 @@ This page lists every folder and file that the tool writes.
 | `Logs\ClientHealth-startup-<yyyyMMdd-HHmmss>.txt` | The transcript of the start of the tool. |
 | `Logs\ClientHealth-crash-<yyyyMMdd-HHmmss>.txt` | The error of an unhandled exception. It is written only when one occurs. |
 
-With a site chosen in the AppPackager Suite launcher, the settings of the site are in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\client-health`.
+With a site chosen in the AppPackager Suite Launcher, the settings of the site are in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\client-health`.
 
 ## The action log
 
@@ -30,7 +30,7 @@ The tool appends to the file. The encoding is UTF-8 without a byte order mark. E
 | StartedAt | The local time, `yyyy-MM-dd HH:mm:ss`. |
 | ActionId | Eight hexadecimal characters. The result notice shows the same id. |
 | Account | The Windows account that ran the action. |
-| Computer(s) | The computers of the action. |
+| Computer | The computers of the action. |
 | Action | `Repair`. |
 | Mode | `Dry run` or `Run`. |
 | Outcome | `STARTED`, `OK`, `FAILED` or `CLOSED`. |
@@ -52,10 +52,10 @@ A report has the name `ClientHealth-<yyyyMMdd-HHmmss>` and the extensions `.csv`
 
 | Path | Written by |
 |---|---|
-| `C:\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer files. |
-| A JSON backup next to the log of the script | The repair of Unquoted program paths. |
+| `C:\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer Files. |
+| A JSON backup next to the log of the script | The repair of Unquoted Program Paths. |
 | A backup of `Registry.pol` | The repair of Group Policy Registry.pol. |
-| A backup of the WMI repository | The repair of the WMI repository. |
+| A backup of the WMI repository | The repair of the WMI Repository. |
 | A temporary folder in `%windir%\Temp`, removed at the end | The scripts that the tool copies to the computer. |
 | `%windir%\CCM\Logs`, or `%windir%\Logs\WindowsRepair` when that folder does not exist | The logs of the repair scripts, on each target computer. |
 

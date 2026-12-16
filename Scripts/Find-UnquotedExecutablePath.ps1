@@ -887,7 +887,7 @@ end {
                     })
                     Set-Content -LiteralPath $strBackup -Value (ConvertTo-Json -InputObject $arrBackup -Depth 3) -Encoding UTF8
                     $objResult.BackupPath = $strBackup
-                    Write-RepairLog -Message ('Backup of {0} value(s): {1}' -f $arrBackup.Count, $strBackup)
+                    Write-RepairLog -Message ('Backup of {0} {2}: {1}' -f $arrBackup.Count, $strBackup, $(if ($arrBackup.Count -eq 1) { 'value' } else { 'values' }))
                     foreach ($objFinding in $arrFixable) {
                         try {
                             $strNow = Get-RegistryText -Hive $objFinding.Hive -KeyPath $objFinding.KeyPath -ValueName $objFinding.ValueName
@@ -928,9 +928,9 @@ end {
         } elseif ($intFixed -gt 0) {
             $objResult.Status = 'Fixed'
         }
-        $objResult.Message = ('{0} finding(s) ({1}). Fixed {2}, failed {3}, open {4}.' -f $listFinding.Count, $strCounts, $intFixed, $intFixFailed, $intOpen)
+        $objResult.Message = ('{0} {5} ({1}). Fixed {2}, failed {3}, open {4}.' -f $listFinding.Count, $strCounts, $intFixed, $intFixFailed, $intOpen, $(if ($listFinding.Count -eq 1) { 'finding' } else { 'findings' }))
         if ($Settings.Fix -and $Settings.WhatIf) {
-            $objResult.Message += (' What if: {0} value(s) would get quotes.' -f @($listFinding | Where-Object -FilterScript { $_.Fixable }).Count)
+            $objResult.Message += (' What if: values that would get quotes: {0}.' -f @($listFinding | Where-Object -FilterScript { $_.Fixable }).Count)
         }
         Write-RepairLog -Message $objResult.Message
         return $objResult

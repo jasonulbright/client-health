@@ -407,7 +407,7 @@ Describe 'Fonts do not depend on the theme (b)' {
         foreach ($strName in 'txtComputerCount', 'txtAboutVersion') {
             $strShell | Should -Match ('x:Name="{0}"[^>]*FontWeight="SemiBold"' -f $strName)
         }
-        foreach ($strText in 'Configuration Manager Connection', 'About') {
+        foreach ($strText in 'Configuration Manager connection', 'About') {
             $strShell | Should -Match ('Text="{0}" Style="\{{StaticResource OptLabel\}}" FontSize="13" FontWeight="SemiBold"' -f $strText)
         }
     }
@@ -791,6 +791,7 @@ Describe 'Titles are in Title Case (d)' {
     BeforeAll {
         $script:arrViewTitle = @('Computers', 'Checks')
         $script:hashTitle = Get-UiTitleTable -Text @($script:arrOwnXamlDoc | ForEach-Object { $_.Text }) -ViewTitle $script:arrViewTitle
+        Import-Module (Join-Path $script:strRepoRoot 'Module\ClientHealth.psd1') -Force -DisableNameChecking
     }
 
     It 'recognizes Title Case' {
@@ -874,6 +875,54 @@ Describe 'Titles are in Title Case (d)' {
         # The repair goes through the confirmation, and the result goes through the notice.
         @(Get-AstCommand -Ast $objAst -Name 'Show-ActionConfirmDialog').Count | Should -BeGreaterOrEqual 1
         @(Get-AstCommand -Ast $objAst -Name 'Show-ActionResultNotice').Count | Should -BeGreaterOrEqual 2
+    }
+
+    It 'has Title Case in every check name and column title' {
+        $arrCheck = @(Get-ClientHealthCheck -Id 'All')
+        $arrCheck.Count | Should -BeGreaterThan 20
+        $arrBad = @($arrCheck | ForEach-Object { $_.Name; $_.ColumnTitle } | Where-Object { -not (Test-TitleCase ($_ -creplace 'Registry\.pol', 'X')) })
+        $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
+    }
+
+    # Sentences and messages stay in sentence case. A sentence ends with a period, a question mark or an exclamation mark.
+    It 'flags the title case sentence "<Text>"' -ForEach @(
+        @{ Text = 'Scan ended. Two Computers have a finding.' }, @{ Text = 'Found {0} Computers.' },
+        @{ Text = 'The tool can Open Repair for you now.' }, @{ Text = 'Run an On-Demand action.' }
+    ) {
+        @(Get-TitleCaseWord -Text $Text).Count | Should -BeGreaterThan 0
+    }
+
+    It 'accepts the sentence "<Text>"' -ForEach @(
+        @{ Text = 'Choose the computers, then select Scan. A scan only reads.' }, @{ Text = 'Read LocationServices.log and set CcmExec to Automatic.' },
+        @{ Text = 'The tool only reads until you turn on Enable Actions.' }
+    ) {
+        @(Get-TitleCaseWord -Text $Text) | Should -BeNullOrEmpty
+    }
+
+    It 'has sentence case in every sentence of the XAML text of <_.Source>' -ForEach $script:arrOwnXamlDocD {
+        $arrBad = @(Get-XamlUiText -Text $_.Text | Where-Object { $_ -match '[.!?]$' -and @(Get-TitleCaseWord -Text $_).Count -gt 0 })
+        $arrBad | Should -BeNullOrEmpty
+    }
+
+    It 'has sentence case in every sentence of every check' {
+        $arrBad = foreach ($objCheck in @(Get-ClientHealthCheck -Id 'All')) {
+            foreach ($strField in 'Description', 'RepairDescription', 'ManualAction') {
+                $strValue = [string]$objCheck.$strField
+                if (@(Get-TitleCaseWord -Text $strValue).Count -gt 0) { '{0}.{1}: {2}' -f $objCheck.Id, $strField, $strValue }
+            }
+        }
+        @($arrBad) | Should -BeNullOrEmpty -Because (@($arrBad) -join '; ')
+    }
+
+    It 'has sentence case in every sentence of <_>' -ForEach @(
+        @(Get-ChildItem -Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'Checks'), (Join-Path (Split-Path -Parent $PSScriptRoot) 'Scripts'), (Join-Path (Split-Path -Parent $PSScriptRoot) 'Module') -Recurse -Include *.ps1, *.psm1, *.psd1 |
+                ForEach-Object { $_.FullName }) + (Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-ClientHealth.ps1') + (Join-Path (Split-Path -Parent $PSScriptRoot) 'start-clienthealth.ps1')
+    ) {
+        $arrText = @(Get-ScriptString -Path $_ | Where-Object {
+                # Markup, code, a query, a path and a search pattern are not text for a person.
+                $_ -match '[.!?]$' -and $_ -match '\s' -and $_ -notmatch '^\s*<|^SELECT |^HKLM:|^\\|\(\?i\)|\\[s+]|\$ErrorActionPreference|Compilers\||Connection Status|Verification Status' })
+        $arrBad = @($arrText | Where-Object { @(Get-TitleCaseWord -Text $_).Count -gt 0 })
+        $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
     }
 
     It 'uses the term SMS Provider and never the lower case form in the XAML text' {

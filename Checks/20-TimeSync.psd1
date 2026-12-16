@@ -1,6 +1,6 @@
 @{
     Id = 'TimeSync'
-    Name = 'Time synchronization'
+    Name = 'Time Synchronization'
     ColumnTitle = 'Time Sync'
     Description = 'Measures the time difference and checks the time source for the role.'
     Kind = 'Script'

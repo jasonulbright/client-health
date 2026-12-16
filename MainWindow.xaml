@@ -201,6 +201,12 @@
                 <Setter Property="RowStyle" Value="{StaticResource ViewDataGridRow}"/>
             </Style>
 
+            <!-- A grid with a text that wraps: each row takes the height of its text. -->
+            <Style x:Key="WrapViewDataGrid" TargetType="DataGrid" BasedOn="{StaticResource ViewDataGrid}">
+                <Setter Property="RowHeight" Value="NaN"/>
+                <Setter Property="MinRowHeight" Value="24"/>
+            </Style>
+
             <!-- A selected cell shows white text (IdealForeground) on the theme highlight, the same as a selected row. -->
             <Style x:Key="GridCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource MahApps.Styles.DataGridCell}">
                 <Setter Property="Padding" Value="6,0,6,0"/>
@@ -221,6 +227,13 @@
                         <Setter Property="ToolTipService.IsEnabled" Value="False"/>
                     </DataTrigger>
                 </Style.Triggers>
+            </Style>
+
+            <!-- The long texts of the Checks grid wrap, so the whole text is on screen. The rows take the height of the text. -->
+            <Style x:Key="GridCellWrapStyle" TargetType="TextBlock" BasedOn="{StaticResource GridCellTextStyle}">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="Margin" Value="0,3,0,3"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
             </Style>
 
             <!-- Column headers keep the case of their text (Title Case). MahApps makes them upper case by default. -->
@@ -459,7 +472,7 @@
                                  ToolTip="How many computers the scan and the repair handle at the same time. A number from 1 to 256."/>
                     </WrapPanel>
                     <DataGrid x:Name="gridChecks" Grid.Row="1" SelectionMode="Single" Margin="8,0,8,8"
-                              Style="{StaticResource ViewDataGrid}"
+                              Style="{StaticResource WrapViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
                               CellStyle="{StaticResource GridCellStyle}"
                               ToolTip="The checks that the Checks folder holds. A scan runs the ticked checks.">
@@ -475,9 +488,8 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Check" Width="Auto" MinWidth="140" MaxWidth="260" Binding="{Binding Name}"/>
-                            <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Description" Width="Auto" MinWidth="200" MaxWidth="480" Binding="{Binding Description}"/>
-                            <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Repair" Width="Auto" MinWidth="160" MaxWidth="480" Binding="{Binding Repair}"/>
-                            <DataGridTemplateColumn Header="" Width="*" MinWidth="0" CanUserResize="False" CanUserSort="False" IsReadOnly="True"/>
+                            <DataGridTextColumn ElementStyle="{StaticResource GridCellWrapStyle}" Header="Description" Width="*" MinWidth="200" Binding="{Binding Description}"/>
+                            <DataGridTextColumn ElementStyle="{StaticResource GridCellWrapStyle}" Header="Repair" Width="*" MinWidth="160" Binding="{Binding Repair}"/>
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>

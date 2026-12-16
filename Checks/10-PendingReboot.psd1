@@ -1,6 +1,6 @@
 @{
     Id = 'PendingReboot'
-    Name = 'Pending restart'
+    Name = 'Pending Restart'
     ColumnTitle = 'Pending Restart'
     Description = 'Reports whether a restart is pending, and why.'
     Kind = 'Script'

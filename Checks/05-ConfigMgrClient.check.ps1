@@ -4,8 +4,8 @@
 # one object with Status and Message. Test must not change anything.
 @{
     Id = 'ConfigMgrClient'
-    Name = 'ConfigMgr client service'
-    ColumnTitle = 'CM Client Svc'
+    Name = 'ConfigMgr Client Service'
+    ColumnTitle = 'Client Service'
     Description = 'Checks that the ConfigMgr client (CcmExec) is installed, set to start automatically and running.'
     Kind = 'ScriptBlock'
     Default = $true

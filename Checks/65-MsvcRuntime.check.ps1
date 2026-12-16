@@ -1,4 +1,4 @@
-# Check definition of the ScriptBlock kind: Microsoft Visual C++ runtimes.
+# Check definition of the ScriptBlock kind: Microsoft Visual C++ Runtimes.
 # A damaged runtime shows up as other products that fail to install, update or start.
 # This check compares three views of each runtime family (major version) and
 # architecture:
@@ -14,7 +14,7 @@
 # stale, which installer to run), so it has no automatic repair.
 @{
     Id = 'MsvcRuntime'
-    Name = 'Visual C++ runtimes'
+    Name = 'Visual C++ Runtimes'
     ColumnTitle = 'MSVC Runtimes'
     Description = 'Finds Visual C++ runtime corruption: several versions inside one major version, Add or Remove Programs and Windows Installer versions that differ, broken MSI registrations, missing cached packages, and runtime DLLs that are missing or have another version than the registered runtime.'
     Kind = 'ScriptBlock'
@@ -215,7 +215,7 @@
                 CanRepair = $false
             }
         }
-        $strSummary = ('{0} Visual C++ entries. {1}.' -f $listEntry.Count, ($listSummary -join '; '))
+        $strSummary = ('{0} Visual C++ {2}. {1}.' -f $listEntry.Count, ($listSummary -join '; '), $(if ($listEntry.Count -eq 1) { 'entry' } else { 'entries' }))
         $strStatus = 'Healthy'
         $strMessage = $strSummary
         if ($listFinding.Count -gt 0) {

@@ -322,7 +322,7 @@ function Get-XamlUiText {
     [xml]$xml = $Text
     foreach ($objElement in @($xml.SelectNodes('//*'))) {
         foreach ($objAttribute in @($objElement.Attributes)) {
-            if ($objAttribute.LocalName -match '^(ToolTip|Text|Content|Header|Title|Watermark|OnContent|OffContent|ToolTipService.*)$' -or $objAttribute.Name -match 'Watermark$') {
+            if ($objAttribute.LocalName -match '^(ToolTip|Text|Content|Header|Title|Watermark|OnContent|OffContent|ToolTipService.*|AutomationProperties\.Name)$' -or $objAttribute.Name -match 'Watermark$') {
                 if ($objAttribute.Value -notmatch '^\{') { $objAttribute.Value }
             }
         }
@@ -410,9 +410,10 @@ function Get-SelectedStateViolation {
         $strName = $objElement.GetAttribute('Name', $script:strXamlNamespace)
         $strGridStyle = Get-ResourceKey $objElement.GetAttribute('Style')
         $objRowStyle = $null
-        if ($strGridStyle -and $hashStyle.ContainsKey($strGridStyle)) {
-            $objRowSetter = Get-SetterChild -Node $hashStyle[$strGridStyle] -LeafPattern '^RowStyle$' | Select-Object -First 1
-            if ($objRowSetter) { $strRowKey = Get-ResourceKey $objRowSetter.GetAttribute('Value'); if ($strRowKey -and $hashStyle.ContainsKey($strRowKey)) { $objRowStyle = $hashStyle[$strRowKey] } }
+        if ($strGridStyle) {
+            # A grid style can take its row style from the style it is based on.
+            $strRowKey = Get-ResourceKey (Get-EffectiveSetterValue -Table $hashStyle -Key $strGridStyle -Property 'RowStyle')
+            if ($strRowKey -and $hashStyle.ContainsKey($strRowKey)) { $objRowStyle = $hashStyle[$strRowKey] }
         }
         if (-not $objRowStyle -or -not (Test-StateTrigger -Style $objRowStyle -Property 'IsSelected')) {
             [void]$listFound.Add(('{0}: DataGrid {1} has no row style with a blue Background and a white Foreground for IsSelected' -f $Source, $strName))
@@ -636,6 +637,48 @@ function Test-TitleCase {
     return $true
 }
 
+# The capitalized words of a sentence that sentence case does not permit: a word with one capital and small letters that does
+# not start a sentence and is not a proper name. A word of capitals (OU, DISM), a name with a capital inside (CcmExec) and a
+# file name (LocationServices.log) pass. A cmdlet name must be on the list. An allowed name is removed from the text first; its case must be exact.
+function Get-TitleCaseWord {
+    param([AllowEmptyString()][string]$Text)
+    # Proper names, product names and the names of Windows parts.
+    $arrName = @(
+        'Add or Remove Programs', 'Orphaned Windows Installer Files', 'Orphaned Windows Installer files', 'Active Directory', 'Active Setup', 'AppPackager Suite Launcher', 'AppPackager Suite', 'Client Health', 'Configuration Manager',
+        'Disk Cleanup', 'Group Policy', 'Jason Ulbright', 'Microsoft Policy Platform', 'Policy Platform', 'Storage Sense',
+        'SMS Provider', 'Windows Installer', 'Windows Update', 'Persist content in the client cache', 'Visual C++', 'Registry.pol', 'Run keys', 'Uninstall strings', 'Software Center', 'Invoke-CimMethod', 'Register-DnsClient', 'Resolve-DnsName', 'Test-ComputerSecureChannel',
+        'Windows Resource Protection', 'Hyper-V', 'Local CMOS Clock', 'Free-running System Clock', 'VM IC Time', 'All Users', 'Default User',
+        'Start Pending', 'Build Tools',
+        # Field names of a check definition, column names of a CSV file and parameter values.
+        'Id', 'Ids', 'Test script block', 'unknown Kind', 'Name, Computer', 'Adsi or Auto',
+        'ConfigMgr', 'Microsoft', 'Windows', 'Explorer'
+    )
+    # A sentence can name a control, a panel, a folder, a setting value or an option of another program. A label cannot.
+    # A sentence names a control with its label, which is in Title Case. It can also name a panel, a folder, a setting value
+    # or an option of another program.
+    $arrReference = @(
+        'Set Credential', 'Enable Actions', 'Dry Run', 'Close Anyway', 'Persist content in the client cache',
+        'Scan', 'Repair', 'Wait', 'Cancel', 'Run', 'Options', 'Actions', 'Automatic', 'Manual', 'Fix'
+    )
+    $strText = $Text -replace '(^|[.!?:]\s+)\{\d+\}\s+', '$1' -replace '\{\d+(,-?\d+)?(:[^}]*)?\}', 'x'
+    $boolSentence = ($Text -match '[.!?]\s*$' -or @($Text -split '\s+').Count -ge 6)
+    foreach ($strName in $arrName) { $strText = $strText -creplace ('(?<![\w-])' + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
+    # The word before a named control is not capitalized, or it is the first word of the sentence.
+    $strBefore = '(?<=(?<![\w-])[a-z0-9_("''][^\s]*\s|(?:^|[.!?:]\s+)[\w-]+\s|[,;)]\s|\()'
+    if ($boolSentence) {
+        foreach ($strName in $arrReference) { $strText = $strText -creplace ('' + $strBefore + [regex]::Escape($strName) + '(?![\w-])'), 'x' }
+    }
+    # A panel name keeps its capital only where the text names the panel.
+    $strText = $strText -creplace '(?<=\b(the|The|select) )(Computers|Checks)(?![\w-])|(?<![\w-])(Computers|Checks)(?= (panel|view|folder)\b)', 'x'
+    foreach ($strSentence in ($strText -split '(?<=[.!?:])\s+|[\r\n]+')) {
+        $arrWord = @($strSentence -split '\s+' | Where-Object { $_ -cmatch '[A-Za-z]' })
+        for ($intIndex = 1; $intIndex -lt $arrWord.Count; $intIndex++) {
+            $strWord = $arrWord[$intIndex].Trim([char[]]'("''[]),.;:!?')
+            if ($strWord -cmatch '^[A-Z][a-z]+(-[A-Za-z]+)*$') { $strWord }
+        }
+    }
+}
+
 # The titles of a XAML document that must be in Title Case: button content, tab and column headers, field labels, window
 # titles, check box, radio button and switch text. A binding or a name with a dot stays out.
 function Get-XamlTitle {
@@ -651,6 +694,8 @@ function Get-XamlTitle {
         elseif ($strName -eq 'MetroWindow' -or $strName -eq 'Window') { $strValue = $objElement.GetAttribute('Title') }
         elseif ($strName -eq 'TextBlock' -and ($objElement.GetAttribute('Style') -match 'FieldLabelStyle|OptLabel' -or $objElement.ParentNode.LocalName -eq 'TabItem.Header')) { $strValue = $objElement.GetAttribute('Text') }
         if ($strValue -and $strValue -notmatch '^\{' -and $strValue -notmatch '^(On|Off)$') { $strValue }
+        $strAuto = $objElement.GetAttribute('AutomationProperties.Name')
+        if ($strAuto -and $strAuto -notmatch '^\{') { $strAuto }
     }
 }
 

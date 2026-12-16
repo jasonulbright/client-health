@@ -1285,7 +1285,7 @@ function Invoke-ClientHealthScan {
 
     $arrReady = @()
     if (-not $boolLocal) {
-        Write-ClientHealthStep -State $State -Text ('Connection test on {0} computer(s).' -f $arrTarget.Count)
+        Write-ClientHealthStep -State $State -Text ('Connection test on {0}.' -f (Get-ClientHealthCountText -Count $arrTarget.Count -Noun 'computer'))
         foreach ($objConnection in @(Test-ClientHealthConnection -ComputerName $arrTarget -Credential $Credential -ThrottleLimit $ThrottleLimit)) {
             if ($objConnection.Reachable) {
                 $arrReady += $objConnection.ComputerName
@@ -1298,7 +1298,7 @@ function Invoke-ClientHealthScan {
                     -Finding $objConnection.Message -Detail $objConnection -Reason ([string]$objConnection.Reason)
             }
         }
-        Write-ClientHealthStep -State $State -Text ('{0} of {1} computer(s) answered.' -f $arrReady.Count, $arrTarget.Count)
+        Write-ClientHealthStep -State $State -Text ('{0} of {1} answered.' -f $arrReady.Count, (Get-ClientHealthCountText -Count $arrTarget.Count -Noun 'computer'))
         if ($arrReady.Count -eq 0) {
             return
         }
@@ -1312,10 +1312,10 @@ function Invoke-ClientHealthScan {
             return
         }
         Write-ClientHealthStep -State $State -Text ('Check {0} of {1}: {2}' -f $intIndex, $Check.Count, $objCheck.Name)
-        Write-Progress -Activity 'Client health scan' -Status $objCheck.Name -PercentComplete ([int](100 * ($intIndex - 1) / $Check.Count))
+        Write-Progress -Activity 'Client Health scan' -Status $objCheck.Name -PercentComplete ([int](100 * ($intIndex - 1) / $Check.Count))
         Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrReady -Mode 'Check' -Credential $Credential -ThrottleLimit $ThrottleLimit -CheckParameter $CheckParameter
     }
-    Write-Progress -Activity 'Client health scan' -Completed
+    Write-Progress -Activity 'Client Health scan' -Completed
     Write-ClientHealthStep -State $State -Text 'Scan complete.'
 }
 
@@ -1370,7 +1370,7 @@ function Invoke-ClientHealthRepair {
         }
         $strTargetText = 'this computer'
         if (-not $boolLocal) {
-            $strTargetText = ('{0} computer(s): {1}' -f $arrName.Count, ($arrName -join ', '))
+            $strTargetText = ('{0}: {1}' -f (Get-ClientHealthCountText -Count $arrName.Count -Noun 'computer'), ($arrName -join ', '))
         }
         $strAction = $objCheck.RepairDescription
         if ($boolWhatIf -or $PSCmdlet.ShouldProcess($strTargetText, ('{0}: {1}' -f $objCheck.Name, $strAction))) {
@@ -1436,7 +1436,7 @@ function Export-ClientHealthReport {
         [string]$Path,
         [ValidateSet('Csv', 'Html', 'Json')]
         [string[]]$Format = @('Csv', 'Html'),
-        [string]$Title = 'Client health report',
+        [string]$Title = 'Client Health report',
         [object[]]$Check
     )
     # The report is written also in a -WhatIf run: it records what the run found.
@@ -1502,7 +1502,7 @@ function ConvertTo-ClientHealthHtml {
     [void]$sb.AppendLine('</style></head><body>')
     [void]$sb.AppendLine(('<h1>{0}</h1>' -f (& $fnEncode $Title)))
     $arrComputer = @($Row | ForEach-Object -Process { $_.ComputerName } | Select-Object -Unique)
-    [void]$sb.AppendLine(('<p>Created {0}. {1} computer(s), {2} row(s).</p>' -f (Get-Date).ToString('yyyy-MM-dd HH:mm'), $arrComputer.Count, $Row.Count))
+    [void]$sb.AppendLine(('<p>Created {0}. {1}, {2}.</p>' -f (Get-Date).ToString('yyyy-MM-dd HH:mm'), (Get-ClientHealthCountText -Count $arrComputer.Count -Noun 'computer'), (Get-ClientHealthCountText -Count $Row.Count -Noun 'row')))
 
     if (@($Matrix).Count -gt 0) {
         # One row for each computer, one column for each check (the check files decide the columns).
@@ -1573,6 +1573,23 @@ function Get-ClientHealthDefaultReportPath {
 
 #endregion
 
+function Get-ClientHealthCountText {
+    <#
+    .SYNOPSIS
+        A count with its noun: "1 computer", "2 computers".
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][int]$Count,
+        [Parameter(Mandatory)][string]$Noun,
+        # The plural form, for a noun that does not take an 's'.
+        [string]$Plural = ''
+    )
+    if (-not $Plural) { $Plural = $Noun + 's' }
+    return ('{0} {1}' -f $Count, $(if ($Count -eq 1) { $Noun } else { $Plural }))
+}
+
 Export-ModuleMember -Function @(
     'Get-ClientHealthCheck',
     'Get-ClientHealthAdComputer',
@@ -1586,5 +1603,6 @@ Export-ModuleMember -Function @(
     'ConvertTo-ClientHealthMatrix',
     'Get-ClientHealthExitCode',
     'Get-ClientHealthDefaultReportPath',
-    'Get-ClientHealthNameFromFile'
+    'Get-ClientHealthNameFromFile',
+    'Get-ClientHealthCountText'
 )

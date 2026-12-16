@@ -85,8 +85,8 @@ What each repair does is in [Reference: checks](../reference/checks.md). A check
 
 ## Limits
 
-- The repair of a check that is on demand, **Windows Update components reset**, runs only when you start it on purpose, with the command line parameter `-RepairCheck`. See [Command line](command-line.md).
-- The check **Stale and orphaned user profiles** removes profiles in a repair. Do a dry run first. See [Reference: checks](../reference/checks.md).
+- The repair of a check that is on demand, **Windows Update Components Reset**, runs only when you start it on purpose, with the command line parameter `-RepairCheck`. See [Command line](command-line.md).
+- The check **Stale and Orphaned User Profiles** removes profiles in a repair. Do a dry run first. See [Reference: checks](../reference/checks.md).
 - A repair can need a restart. Restart the computer, then scan again.
 - The tool does not undo a repair. Some repairs write a backup, and the reference page says which.
 

@@ -26,13 +26,13 @@ Use an account that is a local administrator on the computer, or set an alternat
 The check could not run. The finding says why. Common causes:
 
 - The account has no local administrator rights.
-- The computer has no ConfigMgr client. The check **ConfigMgr client service** returns Not run when the service is not installed.
+- The computer has no ConfigMgr client. The check **ConfigMgr Client Service** returns Not run when the service is not installed.
 - The check needs a part that the computer lacks, for example **DNS Registration** needs a DNS domain and an IPv4 address.
-- Both limits of **Low disk space** are 0.
+- Both limits of **Low Disk Space** are 0.
 
 ## The scan finds many problems on a computer that works
 
-Some checks report findings that do not stop the ConfigMgr client, for example **Orphaned Windows Installer files** and **Unquoted program paths (CWE-428)**. Clear the tick of a check on the Checks view to leave it out of a scan. See [Checks](core/checks.md).
+Some checks report findings that do not stop the ConfigMgr client, for example **Orphaned Windows Installer Files** and **Unquoted Program Paths (CWE-428)**. Clear the tick of a check on the Checks view to leave it out of a scan. See [Checks](core/checks.md).
 
 ## The Repair button is off
 

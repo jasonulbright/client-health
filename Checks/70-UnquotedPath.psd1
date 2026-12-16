@@ -1,6 +1,6 @@
 @{
     Id = 'UnquotedPath'
-    Name = 'Unquoted program paths (CWE-428)'
+    Name = 'Unquoted Program Paths (CWE-428)'
     ColumnTitle = 'Unquoted Paths'
     Description = 'Finds unquoted program paths with spaces in services, tasks, Uninstall strings, classes, Run keys and Active Setup.'
     Kind = 'Script'

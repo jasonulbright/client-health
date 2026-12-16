@@ -8,7 +8,7 @@
 # The check reports only. Which files to remove needs a judgment per computer.
 @{
     Id = 'DiskSpace'
-    Name = 'Low disk space'
+    Name = 'Low Disk Space'
     ColumnTitle = 'Disk Space'
     Description = 'Finds a local fixed drive with too little free space: less than 40 GB free or less than 20 percent free.'
     Kind = 'ScriptBlock'
@@ -23,7 +23,7 @@
         MinFreePercent = 20
         Drives = 'System'
     }
-    ManualAction = 'Free space on the drive: run Disk Cleanup or Storage Sense, clean the ConfigMgr client cache, remove stale user profiles, move orphaned installer files (the Orphaned Installers check), or add disk space.'
+    ManualAction = 'Free space on the drive: run Disk Cleanup or Storage Sense, clean the ConfigMgr client cache, remove stale user profiles, move orphaned installer files (the Orphaned Windows Installer Files check), or add disk space.'
 
     Test = {
         param([hashtable]$Settings)
@@ -111,7 +111,7 @@
         }
         if ($listFinding.Count -gt 0) {
             $strStatus = 'Issue'
-            $strMessage = ('Low disk space: {0}; {1}.' -f ($listFinding -join '; '), $strLimit)
+            $strMessage = ('{0}; {1}.' -f ($listFinding -join '; '), $strLimit)
         }
         [pscustomobject]@{
             Status = $strStatus

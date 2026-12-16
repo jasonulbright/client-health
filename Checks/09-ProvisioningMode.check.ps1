@@ -1,5 +1,5 @@
 # Check definition of the ScriptBlock kind: a ConfigMgr client that is stuck in provisioning mode.
-# Source: Microsoft Learn, "Provisioning mode" (Configuration Manager OS deployment).
+# Source: Microsoft Learn, "Provisioning Mode" (Configuration Manager OS deployment).
 # During an OS deployment task sequence the client is in provisioning mode and does not process
 # policy. If the task sequence fails, the client can stay in this mode. The state is the value
 # ProvisioningMode (true or false) of HKLM\SOFTWARE\Microsoft\CCM\CcmExec, and the time of the start
@@ -97,7 +97,7 @@
         if (($null -ne $dblHours) -and ($dblHours -lt $dblMinHours)) {
             return [pscustomobject]@{
                 Status = 'Healthy'
-                Message = ('The client is in provisioning mode since {0} ({1} hours). A task sequence can be running. It is a problem after {2} hours.' -f $strStart, $dblHours, $dblMinHours)
+                Message = ('The client is in provisioning mode since {0} ({1} {3}). A task sequence can be running. It is a problem after {2} {4}.' -f $strStart, $dblHours, $dblMinHours, $(if ($dblHours -eq 1) { 'hour' } else { 'hours' }), $(if ($dblMinHours -eq 1) { 'hour' } else { 'hours' }))
                 ProvisioningMode = $true
                 Hours = $dblHours
                 CanRepair = $false
@@ -114,7 +114,7 @@
         }
         $strMessage = ('The client has been in provisioning mode since {0}.' -f $strStart)
         if ($null -ne $dblHours) {
-            $strMessage = ('The client has been in provisioning mode since {0} ({1} hours; limit {2} hours).' -f $strStart, $dblHours, $dblMinHours)
+            $strMessage = ('The client has been in provisioning mode since {0} ({1} {3}; limit {2} {4}).' -f $strStart, $dblHours, $dblMinHours, $(if ($dblHours -eq 1) { 'hour' } else { 'hours' }), $(if ($dblMinHours -eq 1) { 'hour' } else { 'hours' }))
         }
         if (-not $boolMethod) {
             $strMessage = ('{0} The SMS_Client method to leave the mode is not there.' -f $strMessage)

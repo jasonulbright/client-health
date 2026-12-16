@@ -1,6 +1,6 @@
 @{
     Id = 'ComponentStore'
-    Name = 'Component store (DISM and SFC)'
+    Name = 'Component Store (DISM and SFC)'
     ColumnTitle = 'Component Store'
     Description = 'Runs DISM /CheckHealth.'
     Kind = 'Script'

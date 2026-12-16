@@ -1,4 +1,4 @@
-# Check definition of the ScriptBlock kind: the ConfigMgr client cache (ccmcache).
+# Check definition of the ScriptBlock kind: the ConfigMgr Client Cache (ccmcache).
 # The cache calls are the documented ones of the ConfigMgr client:
 # the client's UIResource.UIResourceMgr COM object, ContentSize in KB, and the
 # PERSIST_IN_CACHE flag (0x200) that keeps content such as VPN clients in the cache.
@@ -6,8 +6,8 @@
 # use or downloading stays.
 @{
     Id = 'CcmCache'
-    Name = 'ConfigMgr client cache'
-    ColumnTitle = 'CCMCache'
+    Name = 'ConfigMgr Client Cache'
+    ColumnTitle = 'Client Cache'
     Description = 'Counts the items in the ConfigMgr client cache (ccmcache) and their size, and finds a cache that is too full or holds too much content that can be removed.'
     Kind = 'ScriptBlock'
     Default = $true
@@ -21,7 +21,7 @@
         MinFreePercent = 10
         MaxItemCount = 0
     }
-    RepairDescription = 'Delete the cache items that are not marked "Persist in client cache" and are not in use, through the client cache API.'
+    RepairDescription = 'Delete the cache items that are not marked "Persist content in the client cache" and are not in use, through the client cache API.'
 
     Test = {
         param([hashtable]$Settings)
@@ -112,10 +112,10 @@
             $listFinding.Add(('{0}% of the {1} MB cache is free (limit {2}%)' -f $intFreePercent, $intCacheSizeMB, $intMinFree))
         }
         if (($intMaxCount -gt 0) -and ($arrRemovable.Count -gt $intMaxCount)) {
-            $listFinding.Add(('{0} removable items (limit {1})' -f $arrRemovable.Count, $intMaxCount))
+            $listFinding.Add(('removable items: {0} (limit {1})' -f $arrRemovable.Count, $intMaxCount))
         }
 
-        $strSummary = ('{0} items, {1} MB of a {2} MB cache; {3} items ({4} MB) can be removed, {5} are kept (persist).' -f $listItem.Count, $intTotalMB, $intCacheSizeMB, $arrRemovable.Count, $intRemovableMB, $intPersistCount)
+        $strSummary = ('Items: {0}, {1} MB of a {2} MB cache. Removable: {3} ({4} MB). Kept (persist): {5}.' -f $listItem.Count, $intTotalMB, $intCacheSizeMB, $arrRemovable.Count, $intRemovableMB, $intPersistCount)
         $strStatus = 'Healthy'
         $strMessage = $strSummary
         if ($listFinding.Count -gt 0) {
@@ -162,7 +162,7 @@
         if ($Settings.WhatIf) {
             return [pscustomobject]@{
                 Status = 'Issue'
-                Message = ('What if: delete {0} cache items ({1} MB) that are not marked to persist. Items in use are skipped.' -f $arrRemovable.Count, $intRemovableMB)
+                Message = ('What if: delete cache items that are not marked to persist: {0} ({1} MB). Items in use are skipped.' -f $arrRemovable.Count, $intRemovableMB)
             }
         }
         $intDeleted = 0
@@ -180,11 +180,11 @@
         $lngLeftKB = [int64]0
         foreach ($objElement in $arrLeft) { $lngLeftKB += [int64]$objElement.ContentSize }
         $intLeftMB = [math]::Round($lngLeftKB / 1024)
-        $strMessage = ('Asked the client to delete {0} items ({1} MB). {2} removable items ({3} MB) are left (in use or downloading).' -f $intDeleted, $intRemovableMB, $arrLeft.Count, $intLeftMB)
+        $strMessage = ('Asked the client to delete items: {0} ({1} MB). Removable items left: {2} ({3} MB), in use or downloading.' -f $intDeleted, $intRemovableMB, $arrLeft.Count, $intLeftMB)
         if ($listFailed.Count -gt 0) {
             return [pscustomobject]@{
                 Status = 'RepairFailed'
-                Message = ('{0} The client refused {1} items: {2}' -f $strMessage, $listFailed.Count, ($listFailed -join ', '))
+                Message = ('{0} Items that the client refused: {1}: {2}' -f $strMessage, $listFailed.Count, ($listFailed -join ', '))
             }
         }
         [pscustomobject]@{

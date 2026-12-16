@@ -1,6 +1,6 @@
 @{
     Id = 'UserProfile'
-    Name = 'Stale and orphaned user profiles'
+    Name = 'Stale and Orphaned User Profiles'
     ColumnTitle = 'Stale Profiles'
     Description = 'Finds user profiles not used for 90 days, and orphaned profile registrations and folders.'
     Kind = 'Script'

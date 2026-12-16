@@ -324,7 +324,7 @@ Describe 'Action log' {
         $s.Succeeded | Should -BeFalse
         $s.Summary | Should -Be 'Repair of 2 computers ended. 2 results, 1 not done.'
         $s.Detail.Count | Should -Be 1
-        (Get-RepairSummary -Row $rows[0] -DryRun $true).Summary | Should -Match '^Dry run of 1 computers'
+        (Get-RepairSummary -Row $rows[0] -DryRun $true).Summary | Should -Match '^Dry run of 1 computer ended'
         (Get-RepairSummary -Row $rows[0]).Succeeded | Should -BeTrue
     }
 }

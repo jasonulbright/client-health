@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4)](#requirements)
 [![License](https://img.shields.io/github/license/jasonulbright/client-health)](LICENSE)
 
-Check the health of the ConfigMgr client on one computer or on many computers. The tool has 21 checks. A scan runs 20 of them by default; Windows Update components reset is on demand. It works over WinRM and shows one row for each computer and one column for each check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable Actions** is on, and each one goes to an action log.
+Check the health of the ConfigMgr client on one computer or on many computers. The tool has 21 checks. A scan runs 20 of them by default; Windows Update Components Reset is on demand. It works over WinRM and shows one row for each computer and one column for each check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable Actions** is on, and each one goes to an action log.
 
 ![Client Health after a scan of two computers](docs/images/computers-matrix.png)
 

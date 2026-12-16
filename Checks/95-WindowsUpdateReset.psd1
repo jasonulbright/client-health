@@ -1,7 +1,7 @@
 @{
     Id = 'WindowsUpdateReset'
-    Name = 'Windows Update components reset'
-    ColumnTitle = 'WSUS Cache'
+    Name = 'Windows Update Components Reset'
+    ColumnTitle = 'Update Reset'
     Description = 'On-demand action. It has no health test: the scan shows the plan.'
     Kind = 'Script'
     Script = '..\Scripts\Reset-WindowsUpdateComponents.ps1'

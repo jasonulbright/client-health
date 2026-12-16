@@ -18,31 +18,31 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 
 | Id | Check | Column title | Repair |
 |---|---|---|---|
-| ConfigMgrClient | ConfigMgr client service | `CM Client Svc` | Yes |
-| CcmCache | ConfigMgr client cache | `CCMCache` | Yes |
+| ConfigMgrClient | ConfigMgr Client Service | `Client Service` | Yes |
+| CcmCache | ConfigMgr Client Cache | `Client Cache` | Yes |
 | PolicyPlatform | Microsoft Policy Platform | `MPP` | Yes |
 | SiteAssignment | Site Assignment | `Site` | Manual |
 | ProvisioningMode | Provisioning Mode | `Provisioning` | Yes |
-| PendingReboot | Pending restart | `Pending Restart` | Manual |
+| PendingReboot | Pending Restart | `Pending Restart` | Manual |
 | InventoryAge | Inventory Age | `Inventory` | Yes |
 | ClientServices | Client Services | `Services` | Yes |
 | AdminShare | Administrative Shares | `Admin Share` | Manual |
-| TimeSync | Time synchronization | `Time Sync` | Yes |
-| SecureChannel | Domain secure channel | `Domain Secure Channel` | Yes |
+| TimeSync | Time Synchronization | `Time Sync` | Yes |
+| SecureChannel | Domain Secure Channel | `Domain Secure Channel` | Yes |
 | DnsRegistration | DNS Registration | `DNS` | Manual |
-| WmiRepository | WMI repository | `WMI Repo` | Yes |
+| WmiRepository | WMI Repository | `WMI Repo` | Yes |
 | RegistryPol | Group Policy Registry.pol | `Registry.pol` | Yes |
-| ComponentStore | Component store (DISM and SFC) | `Component Store` | Yes |
-| MsvcRuntime | Visual C++ runtimes | `MSVC Runtimes` | Manual |
-| UnquotedPath | Unquoted program paths (CWE-428) | `Unquoted Paths` | Yes |
-| DiskSpace | Low disk space | `Disk Space` | Manual |
-| OrphanedInstaller | Orphaned Windows Installer files | `Orphaned Installers` | Yes |
-| UserProfile | Stale and orphaned user profiles | `Stale Profiles` | Yes |
-| WindowsUpdateReset | Windows Update components reset | `WSUS Cache` | Yes, on demand |
+| ComponentStore | Component Store (DISM and SFC) | `Component Store` | Yes |
+| MsvcRuntime | Visual C++ Runtimes | `MSVC Runtimes` | Manual |
+| UnquotedPath | Unquoted Program Paths (CWE-428) | `Unquoted Paths` | Yes |
+| DiskSpace | Low Disk Space | `Disk Space` | Manual |
+| OrphanedInstaller | Orphaned Windows Installer Files | `Orphaned Installers` | Yes |
+| UserProfile | Stale and Orphaned User Profiles | `Stale Profiles` | Yes |
+| WindowsUpdateReset | Windows Update Components Reset | `Update Reset` | Yes, on demand |
 
 "Manual" means the tool has no repair. The Fix line of the finding says what to do by hand.
 
-## ConfigMgr client service
+## ConfigMgr Client Service
 
 - Id: `ConfigMgrClient`.
 - Looks for: the SMS Agent Host service (`CcmExec`) is installed, starts automatically, and runs.
@@ -51,7 +51,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: sets the start type to Automatic and starts the service.
 - Settings: none.
 
-## ConfigMgr client cache
+## ConfigMgr Client Cache
 
 - Id: `CcmCache`.
 - Looks for: the content in the client cache, through the cache API of the ConfigMgr client.
@@ -83,7 +83,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: calls `SetClientProvisioningMode` with `$false` on `SMS_Client`. It does not change the registry value alone, because that does not take the client out of provisioning mode.
 - Settings: `MinHours` (default 4), `RegistryPath` (default `HKLM:\SOFTWARE\Microsoft\CCM\CcmExec`).
 
-## Pending restart
+## Pending Restart
 
 - Id: `PendingReboot`. Script: `Get-PendingRebootStatus.ps1`.
 - Looks for: the signs of a pending restart. They are the Component Based Servicing flags, the Windows Update RebootRequired key, PendingFileRenameOperations, UpdateExeVolatile, a pending computer rename, a pending domain join, and the ConfigMgr method DetermineIfRebootPending.
@@ -115,7 +115,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: none. The Fix line names the registry values, the Group Policy setting, a restart, `net share`, and a malware scan. See [External references](../external-references.md).
 - Settings: `Shares` (default `ADMIN$,SYSTEMDRIVE`).
 
-## Time synchronization
+## Time Synchronization
 
 - Id: `TimeSync`. Script: `Repair-TimeSync.ps1`. The check runs the script in report-only mode.
 - Looks for: the time source, the offset against a reference, and the Group Policy settings of the Windows Time service.
@@ -123,7 +123,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: sets the time source by the role of the computer, restarts the Windows Time service and does a resync. A domain member uses the domain hierarchy (`/syncfromflags:domhier`). A computer that holds the PDC emulator role is changed only when you give `-NtpServer`. A workgroup computer uses manual peers.
 - Settings: `MaxOffsetSeconds` (default 2), and the script parameter `NtpServer`.
 
-## Domain secure channel
+## Domain Secure Channel
 
 - Id: `SecureChannel`. Script: `Repair-DomainSecureChannel.ps1`.
 - Looks for: the secure channel between the computer and its domain, with `nltest /sc_query`, `Test-ComputerSecureChannel` and `nltest /sc_verify`.
@@ -140,7 +140,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: none. The Fix line says to run `ipconfig /registerdns` (static address) or `ipconfig /renew` (DHCP), to flush the DNS cache, and to look for a stale record.
 - Settings: `DnsServer` and `DnsName` (both default empty, which uses the DNS servers and the name of the computer).
 
-## WMI repository
+## WMI Repository
 
 - Id: `WmiRepository`. Script: `Repair-WmiRepository.ps1`.
 - Looks for: the consistency of the WMI repository, with `winmgmt /verifyrepository` and test queries (`Win32_OperatingSystem`, `StdRegProv`, `SMS_Client`).
@@ -156,7 +156,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: backs up the file, deletes it, runs `gpupdate /force`, and starts the ConfigMgr policy and scan cycles. It restores the backup when the new file is corrupt. A rebuild loses the settings of the local Group Policy that are not in a domain policy.
 - Settings: none.
 
-## Component store (DISM and SFC)
+## Component Store (DISM and SFC)
 
 - Id: `ComponentStore`.
 - Looks for: corruption in the Windows component store, with `DISM /CheckHealth`. The check runs in `-WhatIf` mode.
@@ -164,7 +164,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: `DISM /RestoreHealth`, then `sfc /scannow`. Give a repair source with `-CheckParameter`. A restart can be needed (exit code 3010). See [External references](../external-references.md).
 - Settings: the source, through `-CheckParameter`.
 
-## Visual C++ runtimes
+## Visual C++ Runtimes
 
 - Id: `MsvcRuntime`.
 - Looks for: the Microsoft Visual C++ runtimes. The check finds several versions of one major version, a version in Programs and Features that differs from the version of the MSI, a broken MSI registration, a missing cached package, and a runtime DLL that is missing or different.
@@ -172,7 +172,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: none. The Fix line says what to do.
 - Settings: `IncludeDebug` (default false), `CheckFiles` (default true).
 
-## Unquoted program paths (CWE-428)
+## Unquoted Program Paths (CWE-428)
 
 - Id: `UnquotedPath`. Script: `Find-UnquotedExecutablePath.ps1`.
 - Looks for: program paths that have spaces and no quotes (CWE-428), and program paths to files that do not exist. The script looks in services, scheduled tasks, uninstall strings, shell commands, Run keys and Active Setup. When a user can write a file that Windows would run in place of the intended file, that user gets the rights of the process. For a service, these are often the rights of LocalSystem.
@@ -180,7 +180,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: adds quotes around the program path only when the path names an existing file, and only for registry values. It writes each old and new value to a JSON backup first.
 - Settings: none in the check.
 
-## Low disk space
+## Low Disk Space
 
 - Id: `DiskSpace`.
 - Looks for: the free space on the drives.
@@ -189,7 +189,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: none. The Fix line names the steps to free space, for example Disk Cleanup, Storage Sense, the client cache, stale user profiles and orphaned installer files.
 - Settings: `MinFreeGB` (default 40), `MinFreePercent` (default 20), `Drives` (default `System`). A value of 0 turns that limit off.
 
-## Orphaned Windows Installer files
+## Orphaned Windows Installer Files
 
 - Id: `OrphanedInstaller`. Script: `Find-OrphanedInstallerFiles.ps1`.
 - Looks for: `.msi` and `.msp` files in `%windir%\Installer` that no installed product or MSP package uses. Windows Installer needs the files that are in use for repair, update and uninstall.
@@ -197,7 +197,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: moves the orphans to `C:\WindowsRepair\InstallerOrphans` with a CSV manifest. It deletes nothing. It does not move files while an installation runs.
 - Settings: `MinimumAgeDays` (default 7, in the script). A file that changed in the last days is not an orphan.
 
-## Stale and orphaned user profiles
+## Stale and Orphaned User Profiles
 
 - Id: `UserProfile`. Script: `Invoke-UserProfileCleanupRemote.ps1`.
 - Looks for: user profiles with no use for `Days` days, and profile folders that no account owns.
@@ -205,7 +205,7 @@ A check is a file in the `Checks` folder of the tool. The file name starts with 
 - Repair: removes the profiles and the orphans (`Remove` = true, `Days` = 90). This deletes user data. A dry run does not remove them. Run a dry run first.
 - Settings: `Days` (default 90). Change it with `-CheckParameter`.
 
-## Windows Update components reset
+## Windows Update Components Reset
 
 - Id: `WindowsUpdateReset`. On demand: the check is not ticked by default. When you tick it, a scan shows the plan and the status is Available.
 - Repair: resets BITS and Windows Update, renames `catroot2` and `SoftwareDistribution`, then starts an update scan. Start it with `-RepairCheck WindowsUpdateReset` on the command line.

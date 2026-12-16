@@ -577,3 +577,17 @@ Describe 'Reason of a failed row' {
         $objShown.Reason | Should -Match 'The list did not answer\. Access is denied\.'
     }
 }
+
+Describe 'A count with its noun' {
+    It 'writes <Count> <Noun> as "<Expected>"' -ForEach @(
+        @{ Count = 0; Noun = 'computer'; Expected = '0 computers' }
+        @{ Count = 1; Noun = 'computer'; Expected = '1 computer' }
+        @{ Count = 2; Noun = 'computer'; Expected = '2 computers' }
+    ) {
+        Get-ClientHealthCountText -Count $Count -Noun $Noun | Should -BeExactly $Expected
+    }
+
+    It 'takes a plural that does not end in s' {
+        Get-ClientHealthCountText -Count 2 -Noun 'entry' -Plural 'entries' | Should -BeExactly '2 entries'
+    }
+}

@@ -439,7 +439,10 @@ function Get-DetailText {
     $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
     foreach ($objResult in $arrOpen) {
         $strLine = '{0}: {1}. {2}' -f $objResult.Check, (Get-CellText -Status ([string]$objResult.Status)), $objResult.Finding
-        if (-not [string]::IsNullOrEmpty([string]$objResult.ProposedFix)) { $strLine = '{0} Fix: {1}' -f $strLine, $objResult.ProposedFix }
+        $strFix = [string]$objResult.ProposedFix
+        # A manual fix starts with 'Manual: '. It gets one label, not two.
+        if ($strFix.StartsWith('Manual: ')) { $strLine = '{0} Manual fix: {1}' -f $strLine, $strFix.Substring(8) }
+        elseif ($strFix) { $strLine = '{0} Fix: {1}' -f $strLine, $strFix }
         $listLine.Add($strLine)
     }
     if ($listLine.Count -eq 0) { $listLine.Add('Every check passed.') }
@@ -568,7 +571,7 @@ function Get-RepairSummary {
     $arrBad = @($arrRow | Where-Object { $arrNotDone -contains [string]$_.Status })
     $intComputer = @($arrRow | Select-Object -ExpandProperty 'ComputerName' -Unique).Count
     $strVerb = $(if ($DryRun) { 'Dry run' } else { 'Repair' })
-    $strSummary = '{0} of {1} computers ended. {2} results, {3} not done.' -f $strVerb, $intComputer, $arrRow.Count, $arrBad.Count
+    $strSummary = '{0} of {1} ended. {2}, {3} not done.' -f $strVerb, (Get-ClientHealthCountText -Count $intComputer -Noun 'computer'), (Get-ClientHealthCountText -Count $arrRow.Count -Noun 'result'), $arrBad.Count
     $arrStep = @($arrRow | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, (Get-CellText -Status ([string]$_.Status)) })
     $arrDetail = @($arrBad | ForEach-Object { '{0}: {1}: {2}' -f $_.ComputerName, $_.Check, $_.Finding })
     return [pscustomobject]@{ Succeeded = ($arrBad.Count -eq 0); Summary = $strSummary; Steps = $arrStep; Detail = $arrDetail; Count = $arrRow.Count; Failed = $arrBad.Count }
@@ -832,7 +835,7 @@ function Update-StatusBarSummary {
     $parts = @()
     if ($tblMatrix.Rows.Count -gt 0) {
         $intFinding = @($tblMatrix.Rows | Where-Object { [bool]$_['HasFinding'] }).Count
-        $parts += ('{0} computers, {1} with a finding' -f $tblMatrix.Rows.Count, $intFinding)
+        $parts += ('{0}, {1} with a finding' -f (Get-ClientHealthCountText -Count $tblMatrix.Rows.Count -Noun 'computer'), $intFinding)
     } else {
         $parts += 'Choose the computers and select Scan'
     }
@@ -989,7 +992,7 @@ function Invoke-Scan {
     Save-ChPreferences -Prefs $global:Prefs
     $script:RunCheckId = $arrCheckId
     $script:WorkKind = 'Scan'
-    Add-LogLine ('Scan: {0} checks, {1} computers at the same time.' -f $arrCheckId.Count, $intThrottle)
+    Add-LogLine ('Scan: {0}, {1} at the same time.' -f (Get-ClientHealthCountText -Count $arrCheckId.Count -Noun 'check'), (Get-ClientHealthCountText -Count $intThrottle -Noun 'computer'))
     Start-BackgroundWork -Title 'Scanning' -Step 'Starting.' -Work $script:WorkScript `
         -Arguments @{ Kind = 'Scan'; Target = $setting.Target; CheckId = $arrCheckId; Credential = $setting.Target['Credential']; ThrottleLimit = $intThrottle } `
         -OnDone {
@@ -1004,7 +1007,7 @@ function Invoke-Scan {
             if ($State.ErrorMsg) { [void](Show-ThemedMessage -Owner $window -Title 'Scan' -Message (Get-RunFailureText -Title 'Scan' -State $State) -Icon Error); return }
             $intFinding = @($tblMatrix.Rows | Where-Object { [bool]$_['HasFinding'] }).Count
             $strCancel = $(if ($State.Cancel) { ' Cancelled before the end.' } else { '' })
-            Add-LogLine ('Scan ended. {0} computers, {1} with a finding.{2}' -f $tblMatrix.Rows.Count, $intFinding, $strCancel)
+            Add-LogLine ('Scan ended. {0}, {1} with a finding.{2}' -f (Get-ClientHealthCountText -Count $tblMatrix.Rows.Count -Noun 'computer'), $intFinding, $strCancel)
             Update-StatusBarSummary
         }
 }
@@ -1054,7 +1057,7 @@ function Invoke-Repair {
     foreach ($objGroup in @($arrRow | Group-Object -Property 'Check')) {
         $objCheck = $script:AllCheck | Where-Object { $_.Name -eq $objGroup.Name } | Select-Object -First 1
         $strFix = $(if ($null -ne $objCheck) { [string]$objCheck.RepairDescription } else { '' })
-        $listLine.Add(('{0} on {1} computers: {2}' -f $objGroup.Name, $objGroup.Count, $strFix))
+        $listLine.Add(('{0} on {1}: {2}' -f $objGroup.Name, (Get-ClientHealthCountText -Count $objGroup.Count -Noun 'computer'), $strFix))
     }
     $boolDry = [bool]$DryRun
     if (-not $boolDry) {
@@ -1165,7 +1168,7 @@ $btnChecksReload.Add_Click({
     $hashKeep = @{}
     foreach ($objRow in $tblCheck.Rows) { $hashKeep[[string]$objRow['Id']] = [bool]$objRow['Selected'] }
     Initialize-CheckList -Keep $hashKeep
-    Add-LogLine ('{0} checks in the Checks folder.' -f $script:AllCheck.Count)
+    Add-LogLine ('{0} in the Checks folder.' -f (Get-ClientHealthCountText -Count $script:AllCheck.Count -Noun 'check'))
 })
 
 $btnOpenLog.Add_Click({
@@ -1376,7 +1379,7 @@ function Show-OptionsDialog {
     if ($script:Site.Active) {
         # The launcher chooses the site. A tool that is open keeps its site until it restarts.
         $txtSiteCode.IsReadOnly = $true
-        $txtSiteCode.ToolTip = 'Change the site in the AppPackager Suite launcher, then restart this tool.'
+        $txtSiteCode.ToolTip = 'Change the site in the AppPackager Suite Launcher, then restart this tool.'
     }
     $txtSmsProvider.Text = [string]$global:Prefs.SMSProvider
     $btnCatConnection.Add_Click({ $paneConnection.Visibility = [System.Windows.Visibility]::Visible; $paneAbout.Visibility = [System.Windows.Visibility]::Collapsed })
@@ -1411,7 +1414,7 @@ function Show-ActionConfirmDialog {
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="Confirm Action" Width="560" SizeToContent="Height" MinWidth="460"
+    Title="Confirm Action" Width="640" SizeToContent="Height" MinWidth="460"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     GlowBrush="{DynamicResource MahApps.Brushes.Accent}"
     NonActiveGlowBrush="{DynamicResource MahApps.Brushes.Accent}"

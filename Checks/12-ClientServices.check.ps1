@@ -9,7 +9,7 @@
 # The rule of the check: a service must exist, must not be Disabled, must have the start type that
 # its list asks for, and must run when its start type is Automatic. Win32_Service shows a service
 # that starts on a trigger (wuauserv, LanmanServer) as Manual and a delayed start as Auto.
-# CcmExec has its own check (ConfigMgr client service).
+# CcmExec has its own check (ConfigMgr Client Service).
 @{
     Id = 'ClientServices'
     Name = 'Client Services'
@@ -92,7 +92,7 @@
             $strProblem = ''
             if ($objService.StartMode -eq 'Disabled') {
                 $strProblem = 'Disabled'
-                $listFinding.Add(('{0} is Disabled' -f $objWanted.Name))
+                $listFinding.Add(('{0} is disabled' -f $objWanted.Name))
             } elseif ($objWanted.RequireAutomatic -and ($objService.StartMode -ne 'Auto')) {
                 $strProblem = 'StartType'
                 $listFinding.Add(('{0} start type is {1} (needs Automatic)' -f $objWanted.Name, $strStartType))
@@ -110,7 +110,7 @@
             $arrText = @($listState | ForEach-Object -Process { '{0} {1} {2}' -f $_.Name, $_.StartType, $_.State })
             return [pscustomobject]@{
                 Status = 'Healthy'
-                Message = ('All {0} services are in order: {1}.' -f $listState.Count, ($arrText -join '; '))
+                Message = ('Services in order: {0}: {1}.' -f $listState.Count, ($arrText -join '; '))
                 CanRepair = $false
                 Services = $listState.ToArray()
             }

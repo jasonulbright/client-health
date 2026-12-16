@@ -31,7 +31,7 @@ Use it to find the computers where the ConfigMgr client, or the Windows parts it
 
 1. Look at the **Result** column. It shows the worst result of the row.
 2. Look at the check columns. The colors are green (Pass), yellow (Fail and Restart), red (Error and Offline) and grey (Not run and On demand).
-3. Select a row. The box under the matrix lists each finding and a line that starts with "Fix:". When every check passed, it says "Every check passed."
+3. Select a row. The box under the matrix lists each finding with its fix. An automatic repair starts with "Fix:". A step that you do starts with "Manual fix:". When every check passed, it says "Every check passed."
 4. Point at a cell to see the finding of that check in a tooltip.
 
 After a scan, the tool ticks the Repair box of each computer that has a finding that a repair can fix.
