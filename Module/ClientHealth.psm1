@@ -1658,10 +1658,10 @@ function Invoke-ClientHealthScan {
             return
         }
         Write-ClientHealthStep -State $State -Text ('Check {0} of {1}: {2}' -f $intIndex, $Check.Count, $objCheck.Name)
-        Write-Progress -Activity 'Client Health scan' -Status $objCheck.Name -PercentComplete ([int](100 * ($intIndex - 1) / $Check.Count))
+        Write-Progress -Activity 'Client Health Scan' -Status $objCheck.Name -PercentComplete ([int](100 * ($intIndex - 1) / $Check.Count))
         Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrReady -Mode 'Check' -Credential $Credential -ThrottleLimit $ThrottleLimit -CheckParameter $CheckParameter -Site $hashSite
     }
-    Write-Progress -Activity 'Client Health scan' -Completed
+    Write-Progress -Activity 'Client Health Scan' -Completed
     Write-ClientHealthStep -State $State -Text 'Scan complete.'
 }
 
@@ -1784,7 +1784,7 @@ function Export-ClientHealthReport {
         [string]$Path,
         [ValidateSet('Csv', 'Html', 'Json')]
         [string[]]$Format = @('Csv', 'Html'),
-        [string]$Title = 'Client Health report',
+        [string]$Title = 'Client Health Report',
         [object[]]$Check
     )
     # The report is written also in a -WhatIf run: it records what the run found.
@@ -1855,7 +1855,7 @@ function ConvertTo-ClientHealthHtml {
     if (@($Matrix).Count -gt 0) {
         # One row for each computer, one column for each check (the check files decide the columns).
         $arrColumn = @($Matrix[0].PSObject.Properties.Name | Where-Object -FilterScript { @('ComputerName', 'Worst') -notcontains $_ })
-        [void]$sb.Append('<h2>By computer</h2><table><tr><th>Computer</th><th>Worst</th>')
+        [void]$sb.Append('<h2>By Computer</h2><table><tr><th>Computer</th><th>Worst</th>')
         foreach ($strColumn in $arrColumn) {
             $strHeader = $strColumn
             $objCheck = @($Check) | Where-Object -FilterScript { ($null -ne $_) -and ($_.Id -eq $strColumn) } | Select-Object -First 1
@@ -1876,13 +1876,13 @@ function ConvertTo-ClientHealthHtml {
         [void]$sb.AppendLine('</table>')
     }
 
-    [void]$sb.AppendLine('<h2>Summary by status</h2><table><tr><th>Status</th><th>Rows</th></tr>')
+    [void]$sb.AppendLine('<h2>Summary by Status</h2><table><tr><th>Status</th><th>Rows</th></tr>')
     foreach ($objGroup in @($Row | Group-Object -Property 'Status' | Sort-Object -Property 'Count' -Descending)) {
         [void]$sb.AppendLine(('<tr class="{0}"><td>{0}</td><td>{1}</td></tr>' -f (& $fnEncode $objGroup.Name), $objGroup.Count))
     }
     [void]$sb.AppendLine('</table>')
 
-    [void]$sb.AppendLine('<h2>Summary by check</h2><table><tr><th>Check</th><th>Healthy</th><th>Issue</th><th>Error or unreachable</th><th>Other</th></tr>')
+    [void]$sb.AppendLine('<h2>Summary by Check</h2><table><tr><th>Check</th><th>Healthy</th><th>Issue</th><th>Error or Unreachable</th><th>Other</th></tr>')
     foreach ($objGroup in @($Row | Group-Object -Property 'Check')) {
         $intGood = @($objGroup.Group | Where-Object -FilterScript { @('Healthy', 'Repaired') -contains $_.Status }).Count
         $intIssue = @($objGroup.Group | Where-Object -FilterScript { @('Issue', 'Available', 'RebootRequired') -contains $_.Status }).Count
@@ -1892,7 +1892,7 @@ function ConvertTo-ClientHealthHtml {
     }
     [void]$sb.AppendLine('</table>')
 
-    [void]$sb.AppendLine('<h2>Rows</h2><table><tr><th>Computer</th><th>Check</th><th>Status</th><th>Finding</th><th>Proposed fix</th><th>Mode</th><th>Exit code</th><th>Log</th></tr>')
+    [void]$sb.AppendLine('<h2>Rows</h2><table><tr><th>Computer</th><th>Check</th><th>Status</th><th>Finding</th><th>Proposed Fix</th><th>Mode</th><th>Exit Code</th><th>Log</th></tr>')
     foreach ($objRow in @($Row | Sort-Object -Property 'ComputerName', 'Check')) {
         [void]$sb.AppendLine(('<tr class="{2}"><td>{0}</td><td>{1}</td><td>{2}</td><td class="msg">{3}</td><td class="msg">{4}</td><td>{5}</td><td>{6}</td><td>{7}</td></tr>' -f `
                     (& $fnEncode $objRow.ComputerName), (& $fnEncode $objRow.Check), (& $fnEncode $objRow.Status), (& $fnEncode $objRow.Finding),

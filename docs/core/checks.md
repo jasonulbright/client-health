@@ -50,7 +50,7 @@ The file types are in [Reference: checks](../reference/checks.md).
 |---|---|
 | Run | The tick that adds the check to a scan. |
 | Check | The name of the check. |
-| Description | What the check looks for. For a check that is off by default, the text "On demand: not ticked by default." is added. For a check that cannot run here, "Not available:" and the reason are added. |
+| Description | What the check looks for. For a check that is off by default, the text "On Demand: not ticked by default." is added. For a check that cannot run here, "Not Available:" and the reason are added. |
 | Repair | What the repair does. "Manual:" and a text means the tool has no repair and the text says what to do. "No repair." means neither a repair nor a manual step. |
 
 The check settings, for example the number of days for the inventory age, are not in the window. See [Reference: settings](../reference/settings.md).

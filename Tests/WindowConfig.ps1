@@ -27,7 +27,7 @@ $script:SampleRows = @{
     )
     gridChecks = @(
         [PSCustomObject]@{ Selected = $true; Name = 'ConfigMgr Client'; Description = 'The client service runs and the client is installed.'; Repair = 'Start the service, or install the client again.' }
-        [PSCustomObject]@{ Selected = $false; Name = 'Windows Update Reset'; Description = 'The Windows Update components work. On demand: not ticked by default.'; Repair = 'Reset the Windows Update components.' }
+        [PSCustomObject]@{ Selected = $false; Name = 'Windows Update Reset'; Description = 'The Windows Update components work. On Demand: not ticked by default.'; Repair = 'Reset the Windows Update components.' }
     )
 }
 
