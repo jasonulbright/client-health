@@ -648,7 +648,7 @@ function Get-TitleCaseWord {
         'Disk Cleanup', 'Group Policy', 'Jason Ulbright', 'Microsoft Policy Platform', 'Policy Platform', 'Storage Sense',
         'SMS Provider', 'Windows Installer', 'Windows Update', 'Persist content in the client cache', 'Visual C++', 'Registry.pol', 'Run keys', 'Uninstall strings', 'Software Center', 'Invoke-CimMethod', 'Register-DnsClient', 'Resolve-DnsName', 'Test-ComputerSecureChannel',
         'Windows Resource Protection', 'Hyper-V', 'Local CMOS Clock', 'Free-running System Clock', 'VM IC Time', 'All Users', 'Default User',
-        'Start Pending', 'Build Tools',
+        'Start Pending', 'Build Tools', 'On Demand', 'Not Available', 'Manual Fix',
         # Field names of a check definition, column names of a CSV file and parameter values.
         'Id', 'Ids', 'Test script block', 'unknown Kind', 'Name, Computer', 'Adsi or Auto',
         'ConfigMgr', 'Microsoft', 'Windows', 'Explorer'
