@@ -886,7 +886,8 @@ Describe 'Titles are in Title Case (d)' {
 
     It 'has Title Case in the title, every heading and every column title of the HTML report' {
         $arrCheck = @(Get-ClientHealthCheck -Id 'All' | Select-Object -First 3)
-        $objRow = New-ClientHealthResult -ComputerName 'PC01' -CheckId $arrCheck[0].Id -CheckName $arrCheck[0].Name -Status 'Issue' -ExitCode 1 -Finding 'Broken.'
+        $strComputer = 'PC01'
+        $objRow = New-ClientHealthResult -ComputerName $strComputer -CheckId $arrCheck[0].Id -CheckName $arrCheck[0].Name -Status 'Issue' -ExitCode 1 -Finding 'Broken.'
         $strBase = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('chcase-{0}' -f [guid]::NewGuid().ToString('N'))
         try {
             $arrFile = @(Export-ClientHealthReport -Result $objRow -Path $strBase -Format 'Html' -Check $arrCheck)

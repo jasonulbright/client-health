@@ -544,7 +544,8 @@ Describe 'Reports and exit codes' {
         (Import-Csv -LiteralPath ($arrFile | Where-Object { $_ -like '*.csv' -and $_ -notlike '*-matrix.csv' })).ComputerName | Should -Be 'PC<1>'
     }
     It 'Keeps the column names of the CSV file, because other tools read them' {
-        $objRow = New-ClientHealthResult -ComputerName 'PC1' -CheckId 'X' -CheckName 'X' -Status 'Issue' -ExitCode 1 -Finding 'Broken.'
+        $strComputer = 'PC1'
+        $objRow = New-ClientHealthResult -ComputerName $strComputer -CheckId 'X' -CheckName 'X' -Status 'Issue' -ExitCode 1 -Finding 'Broken.'
         $arrFile = @(Export-ClientHealthReport -Result $objRow -Path (Join-Path -Path $TestDrive -ChildPath 'columns') -Format 'Csv')
         $strCsv = $arrFile | Where-Object { $_ -like '*.csv' -and $_ -notlike '*-matrix.csv' } | Select-Object -First 1
         $arrName = @((Import-Csv -LiteralPath $strCsv | Select-Object -First 1).PSObject.Properties.Name)
