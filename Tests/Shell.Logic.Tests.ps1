@@ -60,6 +60,18 @@ Describe 'Preferences' {
         $p.SiteCode | Should -Be ''
     }
 
+    It 'loads a preference file that was saved before the labels changed to Title Case' {
+        $strOld = '{"DarkMode":false,"ThrottleLimit":16,"Server":"cm01.contoso.com","InstallSource":"\\\\cm01\\client","ClientVersion":"5.00.9146.1009","WantedSiteCode":"MCM"}'
+        [System.IO.File]::WriteAllText($global:PrefsPath, $strOld)
+        $p = Get-ChPreferences
+        $p.DarkMode | Should -BeFalse
+        $p.ThrottleLimit | Should -Be 16
+        $p.Server | Should -Be 'cm01.contoso.com'
+        $p.InstallSource | Should -Be '\\cm01\client'
+        $p.ClientVersion | Should -Be '5.00.9146.1009'
+        $p.WantedSiteCode | Should -Be 'MCM'
+    }
+
     It 'does not save the Enable Actions switch' {
         Save-ChPreferences -Prefs @{ DarkMode = $true }
         (Get-Content -LiteralPath $global:PrefsPath -Raw) | Should -Not -Match 'Action'
@@ -207,6 +219,17 @@ Describe 'Detail and check texts' {
         $t | Should -Not -Match 'Other'
     }
 
+    It 'writes the labels Fix and Manual Fix in Title Case and reads a stored fix that starts with Manual:' {
+        $rows = @(
+            [pscustomobject]@{ ComputerName = 'PC01'; CheckId = 'a'; Check = 'Alpha'; Status = 'Issue'; Finding = 'Broken'; ProposedFix = 'Manual: Restart the computer.' }
+            [pscustomobject]@{ ComputerName = 'PC01'; CheckId = 'b'; Check = 'Beta'; Status = 'Issue'; Finding = 'Broken'; ProposedFix = 'Start the service.' }
+        )
+        $t = Get-DetailText -Computer 'PC01' -Row $rows
+        $t | Should -MatchExactly 'Alpha: Fail\. Broken Manual Fix: Restart the computer\.'
+        $t | Should -MatchExactly 'Beta: Fail\. Broken Fix: Start the service\.'
+        $t | Should -Not -MatchExactly 'Manual fix:'
+    }
+
     It 'says that every check passed when nothing is open' {
         Get-DetailText -Computer 'PC01' -Row @() | Should -Match 'Every check passed\.'
     }
@@ -220,8 +243,8 @@ Describe 'Detail and check texts' {
     It 'adds the notes for an on-demand check and a check that is not available' {
         $c = [pscustomobject]@{ Description = 'Text.'; Default = $false; Available = $false; UnavailableReason = 'No module.' }
         $t = Get-CheckDescriptionText -Check $c
-        $t | Should -Match 'On demand'
-        $t | Should -Match 'Not available: No module\.'
+        $t | Should -MatchExactly 'On Demand: not ticked by default\.'
+        $t | Should -MatchExactly 'Not Available: No module\.'
         Get-CheckDescriptionText -Check ([pscustomobject]@{ Description = 'Text.'; Default = $true; Available = $true; UnavailableReason = '' }) | Should -Be 'Text.'
     }
 }

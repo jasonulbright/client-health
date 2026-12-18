@@ -543,6 +543,14 @@ Describe 'Reports and exit codes' {
         $strHtml | Should -Match '&lt;script&gt;'
         (Import-Csv -LiteralPath ($arrFile | Where-Object { $_ -like '*.csv' -and $_ -notlike '*-matrix.csv' })).ComputerName | Should -Be 'PC<1>'
     }
+    It 'Keeps the column names of the CSV file, because other tools read them' {
+        $strComputer = 'PC1'
+        $objRow = New-ClientHealthResult -ComputerName $strComputer -CheckId 'X' -CheckName 'X' -Status 'Issue' -ExitCode 1 -Finding 'Broken.'
+        $arrFile = @(Export-ClientHealthReport -Result $objRow -Path (Join-Path -Path $TestDrive -ChildPath 'columns') -Format 'Csv')
+        $strCsv = $arrFile | Where-Object { $_ -like '*.csv' -and $_ -notlike '*-matrix.csv' } | Select-Object -First 1
+        $arrName = @((Import-Csv -LiteralPath $strCsv | Select-Object -First 1).PSObject.Properties.Name)
+        ($arrName -join ',') | Should -BeExactly 'ComputerName,CheckId,Check,Status,Finding,ProposedFix,CanRepair,Mode,ExitCode,ScriptStatus,LogPath,Time,Detail,Reason'
+    }
     It 'Writes the report in a -WhatIf scope' {
         $WhatIfPreference = $true
         $strComputer = 'PC1'

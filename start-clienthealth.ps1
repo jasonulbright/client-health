@@ -441,7 +441,7 @@ function Get-DetailText {
         $strLine = '{0}: {1}. {2}' -f $objResult.Check, (Get-CellText -Status ([string]$objResult.Status)), $objResult.Finding
         $strFix = [string]$objResult.ProposedFix
         # A manual fix starts with 'Manual: '. It gets one label, not two.
-        if ($strFix.StartsWith('Manual: ')) { $strLine = '{0} Manual fix: {1}' -f $strLine, $strFix.Substring(8) }
+        if ($strFix.StartsWith('Manual: ')) { $strLine = '{0} Manual Fix: {1}' -f $strLine, $strFix.Substring(8) }
         elseif ($strFix) { $strLine = '{0} Fix: {1}' -f $strLine, $strFix }
         $listLine.Add($strLine)
     }
@@ -462,8 +462,8 @@ function Get-CheckRepairText {
 function Get-CheckDescriptionText {
     param([Parameter(Mandatory)]$Check)
     $strText = [string]$Check.Description
-    if (-not $Check.Default) { $strText = ('{0} On demand: not ticked by default.' -f $strText) }
-    if (-not $Check.Available) { $strText = ('{0} Not available: {1}' -f $strText, $Check.UnavailableReason) }
+    if (-not $Check.Default) { $strText = ('{0} On Demand: not ticked by default.' -f $strText) }
+    if (-not $Check.Available) { $strText = ('{0} Not Available: {1}' -f $strText, $Check.UnavailableReason) }
     return $strText
 }
 
@@ -1121,7 +1121,7 @@ function Invoke-Export {
     if ($script:ResultList.Count -eq 0) { Add-LogLine 'Export: scan first.'; return }
     try {
         $dlgSave = New-Object -TypeName 'Microsoft.Win32.SaveFileDialog'
-        $dlgSave.Filter = 'HTML and CSV report (*.html)|*.html|CSV only (*.csv)|*.csv'
+        $dlgSave.Filter = 'HTML and CSV Report (*.html)|*.html|CSV Only (*.csv)|*.csv'
         $dlgSave.FileName = ('ClientHealth-{0}' -f (Get-Date).ToString('yyyyMMdd-HHmmss'))
         $strDefault = Get-ClientHealthDefaultReportPath
         if (-not (Test-Path -LiteralPath $strDefault)) { [void](New-Item -Path $strDefault -ItemType Directory -Force) }
@@ -1157,7 +1157,7 @@ $btnSetCred.Add_Click({
 })
 $btnBrowse.Add_Click({
     $dlgOpen = New-Object -TypeName 'Microsoft.Win32.OpenFileDialog'
-    $dlgOpen.Filter = 'Computer lists (*.txt;*.csv)|*.txt;*.csv|All files (*.*)|*.*'
+    $dlgOpen.Filter = 'Computer Lists (*.txt;*.csv)|*.txt;*.csv|All Files (*.*)|*.*'
     if ($dlgOpen.ShowDialog($window)) { $cmbTarget.SelectedItem = 'List File'; $txtTarget.Text = $dlgOpen.FileName }
 })
 $txtFilter.Add_TextChanged({ Update-Filter })

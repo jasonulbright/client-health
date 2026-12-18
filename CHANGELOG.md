@@ -4,6 +4,11 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Write the labels that the tool builds in Title Case. These are the Manual Fix, On Demand and Not Available labels, the file types of the open and save dialogs, the headings of the HTML report and the scan progress title.
+- Keep saved settings, report file names and CSV column names as they are.
+
 ## [2026.12.15.0004] - 2026-12-15
 
 ## Scan with 27 checks, six of them new

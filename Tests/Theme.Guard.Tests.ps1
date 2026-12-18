@@ -884,6 +884,80 @@ Describe 'Titles are in Title Case (d)' {
         $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
     }
 
+    It 'has Title Case in the title, every heading and every column title of the HTML report' {
+        $arrCheck = @(Get-ClientHealthCheck -Id 'All' | Select-Object -First 3)
+        $strComputer = 'PC01'
+        $objRow = New-ClientHealthResult -ComputerName $strComputer -CheckId $arrCheck[0].Id -CheckName $arrCheck[0].Name -Status 'Issue' -ExitCode 1 -Finding 'Broken.'
+        $strBase = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('chcase-{0}' -f [guid]::NewGuid().ToString('N'))
+        try {
+            $arrFile = @(Export-ClientHealthReport -Result $objRow -Path $strBase -Format 'Html' -Check $arrCheck)
+            $strHtml = [System.IO.File]::ReadAllText(($arrFile | Where-Object { $_ -like '*.html' } | Select-Object -First 1))
+        }
+        finally { Remove-Item -LiteralPath $strBase -Recurse -Force -ErrorAction SilentlyContinue }
+        $arrText = @([regex]::Matches($strHtml, '<(?:title|h1|h2|th)>([^<]+)</(?:title|h1|h2|th)>') | ForEach-Object { [System.Net.WebUtility]::HtmlDecode($_.Groups[1].Value) })
+        $arrText.Count | Should -BeGreaterThan 15
+        $arrText | Should -Contain 'Client Health Report'
+        $arrText | Should -Contain 'By Computer'
+        $arrText | Should -Contain 'Proposed Fix'
+        $arrBad = @($arrText | Where-Object { -not (Test-TitleCase $_) })
+        $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
+    }
+
+    It 'has Title Case in the file type text of every open and save dialog of the script' {
+        $objAst = Get-ScriptAst -Path $script:strShellPath
+        $arrAssign = @($objAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.MemberExpressionAst] -and $n.Left.Member.Value -eq 'Filter' }, $true))
+        $arrAssign.Count | Should -BeGreaterOrEqual 2
+        $arrBad = foreach ($objAssign in $arrAssign) {
+            $objString = $objAssign.Right.Find({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)
+            if (-not $objString) { 'line {0}: the filter is not a fixed text' -f $objAssign.Extent.StartLineNumber; continue }
+            $arrPart = @($objString.Value -split '\|')
+            for ($intIndex = 0; $intIndex -lt $arrPart.Count; $intIndex += 2) {
+                $strName = ($arrPart[$intIndex] -replace '\s*\([^)]*\)\s*$', '')
+                if (-not (Test-TitleCase $strName)) { $strName }
+            }
+        }
+        @($arrBad) | Should -BeNullOrEmpty
+    }
+
+    It 'keeps the order and the patterns of the export file types, because the filter index chooses the formats' {
+        $objAst = Get-ScriptAst -Path $script:strShellPath
+        $objAssign = $objAst.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$dlgSave.Filter' }, $true)
+        $objAssign | Should -Not -BeNullOrEmpty
+        $arrPart = @($objAssign.Right.Find({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Value -split '\|')
+        $arrPart.Count | Should -Be 4
+        $arrPart[1] | Should -Be '*.html'
+        $arrPart[3] | Should -Be '*.csv'
+    }
+
+    It 'has Title Case in the activity of every progress bar of the module' {
+        $objAst = Get-ScriptAst -Path (Join-Path -Path $script:strRepoRoot -ChildPath 'Module\ClientHealth.psm1')
+        $arrCall = @(Get-AstCommand -Ast $objAst -Name 'Write-Progress')
+        $arrCall.Count | Should -BeGreaterThan 0
+        $arrBad = foreach ($objCall in $arrCall) {
+            $strActivity = Get-CommandParameterValue -Command $objCall -Name 'Activity'
+            if ($strActivity -notmatch "^'([^']*)'$") { 'line {0}: the activity is not a fixed text' -f $objCall.Extent.StartLineNumber; continue }
+            if (-not (Test-TitleCase $Matches[1])) { $Matches[1] }
+        }
+        @($arrBad) | Should -BeNullOrEmpty
+    }
+
+    It 'has Title Case in the labels that the shell writes before a text' {
+        $objAst = Get-ScriptAst -Path $script:strShellPath
+        $arrLabel = foreach ($strName in 'Get-DetailText', 'Get-CheckDescriptionText') {
+            $objFunction = Get-AstFunction -Ast $objAst -Name $strName
+            $objFunction | Should -Not -BeNullOrEmpty
+            foreach ($objString in @($objFunction.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true))) {
+                # A label is a short text of words that ends with a colon, with or without a leading placeholder: '{0} Manual Fix: {1}'.
+                foreach ($objMatch in [regex]::Matches([string]$objString.Value, '(?:^|\}\s)([A-Za-z][A-Za-z ]*):(?=\s|$)')) { $objMatch.Groups[1].Value }
+            }
+        }
+        @($arrLabel) | Should -Contain 'Manual Fix'
+        @($arrLabel) | Should -Contain 'On Demand'
+        @($arrLabel) | Should -Contain 'Not Available'
+        $arrBad = @($arrLabel | Where-Object { -not (Test-TitleCase $_) })
+        $arrBad | Should -BeNullOrEmpty -Because ($arrBad -join '; ')
+    }
+
     # Sentences and messages stay in sentence case. A sentence ends with a period, a question mark or an exclamation mark.
     It 'flags the title case sentence "<Text>"' -ForEach @(
         @{ Text = 'Scan ended. Two Computers have a finding.' }, @{ Text = 'Found {0} Computers.' },
