@@ -25,6 +25,8 @@ function Select-FindingRow {
 function Write-DetailLog { foreach ($row in @(Get-MatrixRows)) { Select-El $row; Start-Sleep -Milliseconds 500; foreach ($line in @((Get-ElText (Get-El $win 'txtDetail')) -split "`r?`n")) { Log ('DATA ' + $line) } } }
 # The window log shows the account of each repair line. The images must not show it: Hide-LogTail scrolls the log to its first lines.
 function Hide-LogTail { $scroll = (Get-El $win 'txtLog').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if ($scroll.Current.VerticallyScrollable) { $scroll.SetScrollPercent(-1, 0) }; Start-Sleep -Milliseconds 300 }
+# Scrolls the log to its last lines, so a picture shows the result of the last step. Use it only when those lines show no account.
+function Show-LogTail { $scroll = (Get-El $win 'txtLog').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if ($scroll.Current.VerticallyScrollable) { $scroll.SetScrollPercent(-1, 100) }; Start-Sleep -Milliseconds 300 }
 function Close-ResultWindows { foreach ($t in 'Dry Run Result', 'Repair Result', 'Repair Failed') { foreach ($w in @(Find-All $t)) { try { Invoke-El (Get-El $w 'btnPrimary') } catch { $null = $_ } } }; Start-Sleep -Milliseconds 400 }
 
 # A run with -Section starts the app with no saved settings. The sections 'first run' and 'options' set the SMS Provider and the
@@ -98,7 +100,7 @@ Section 'actions' {
     $res = Find-Top 'Dry Run Result' 15; Start-Sleep -Milliseconds 600; Shot $res 'dry-run-result'
     Log ('DATA notice: ' + (Get-ElText (Get-El $res 'txtMsg')))
     Close-ResultWindows; Wait-Idle
-    $null = Select-FindingRow; Write-DetailLog; $null = Select-FindingRow; Hide-LogTail
+    $null = Select-FindingRow; Write-DetailLog; $null = Select-FindingRow; Show-LogTail
     Shot $win 'dry-run-matrix'
     # The close warning: close the window right after a dry run starts, then choose Wait.
     $closeButton = Get-El $win 'Close'
