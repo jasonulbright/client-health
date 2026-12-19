@@ -4,10 +4,15 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.19.0005] - 2026-12-19
+
+## Labels and report headings use Title Case
+
 ### Changed
 
-- Write the labels that the tool builds in Title Case. These are the Manual Fix, On Demand and Not Available labels, the file types of the open and save dialogs, the headings of the HTML report and the scan progress title.
-- Keep saved settings, report file names and CSV column names as they are.
+- Write labels, titles and report headings in Title Case.
+- Update the guide images.
+- Update the shared library.
 
 ## [2026.12.15.0004] - 2026-12-15
 
