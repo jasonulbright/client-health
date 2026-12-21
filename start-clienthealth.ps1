@@ -40,7 +40,7 @@
 
 .NOTES
     ScriptName : start-clienthealth.ps1
-    Version    : 2026.12.19.0005
+    Version    : 2026.12.21.0006
     Updated    : 2026-12-15
 #>
 

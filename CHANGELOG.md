@@ -4,18 +4,24 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.21.0006] - 2026-12-21
+
+## One window holds the targets, 27 checks and the findings
+
 ### Added
 
-- Set a repair source for the Component Store check on the main window. Choose an ISO, WIM or ESD file, or a folder, or type a path on the target.
-- Copy a source from this computer to each target before the repair, and remove the copy after the run.
-- Show a warning when the source image is of another build than the target.
+- Add a repair source field for the Component Store check.
+- Choose an ISO, WIM or ESD file, a folder, or a path on the target.
+- Copy the source to each target before the repair, and remove it after.
+- Warn when the source image is of another build than the target.
 
 ### Changed
 
-- Use the layout of the proof of concept window for the main window: Targets, Credential and Checks on the left, and the actions, the filter, the matrix and the findings on the right.
-- Tick and clear checks in the list on the main window. The Checks view and the sidebar are removed.
-- Show the progress in the status line, with a Cancel button in the action row.
-- Show the messages of the run in a drawer below the findings.
+- Move the main window to the layout of the proof of concept.
+- Tick and clear checks in the list on the main window.
+- Remove the Checks view and the sidebar.
+- Show the progress in the status line, with a Cancel button.
+- Show the run messages in a drawer below the findings.
 - Check the repair source in the dry run of the Component Store check.
 
 ## [2026.12.19.0005] - 2026-12-19
