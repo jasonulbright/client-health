@@ -171,8 +171,9 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
         $bad | Should -BeNullOrEmpty -Because ('text that is not trimmed: ' + ($bad -join '; '))
     }
 
+    # The matrix has one column for each check (27 columns), so it scrolls sideways with its Repair and Computer columns frozen.
     It 'does not scroll a grid sideways with the short rows' {
-        $bad = @(foreach ($g in $script:Result.Short | Where-Object { $_.Viewport -gt 0 -and $_.ExtentWidth -gt ($_.Viewport + 1) }) { '{0}/{1}: content {2} px in {3} px' -f $g.View, $g.Grid, [int]$g.ExtentWidth, [int]$g.Viewport })
+        $bad = @(foreach ($g in $script:Result.Short | Where-Object { $_.Grid -ne 'gridMatrix' -and $_.Viewport -gt 0 -and $_.ExtentWidth -gt ($_.Viewport + 1) }) { '{0}/{1}: content {2} px in {3} px' -f $g.View, $g.Grid, [int]$g.ExtentWidth, [int]$g.Viewport })
         $bad | Should -BeNullOrEmpty -Because ('grids that scroll sideways: ' + ($bad -join '; '))
     }
 }

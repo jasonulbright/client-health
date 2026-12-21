@@ -295,7 +295,7 @@ Describe 'Copy and removal through a share that the test provides' {
         Mock -ModuleName ClientHealth -CommandName New-Item -MockWith {
             $global:ChTestState['SeenBeforeFolder'] = @($global:ChTestState['SourceCopied']).Count
             $global:ChTestState['Cancel'] = $true
-            Microsoft.PowerShell.Management\New-Item @PSBoundParameters
+            Microsoft.PowerShell.Management\New-Item @PesterBoundParameters
         }
         $r = Copy-ClientHealthSource -Source $big -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0004' -State $state -WarningAction SilentlyContinue
         $state.SeenBeforeFolder | Should -Be 1 -Because 'the target is on the list before the folder is made'

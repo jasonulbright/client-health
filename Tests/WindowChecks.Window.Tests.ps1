@@ -1,3 +1,4 @@
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.1.0' }
 # Every window test opens the main window with the real checks. Open-TestWindow loads them with the code of the start script
 # (Initialize-TestMainWindow), so a window test never measures an empty Checks list or a matrix with no check columns.
 BeforeDiscovery {
@@ -30,6 +31,8 @@ Describe 'The window of a window test <Theme>' -ForEach $script:ThemeCase -Skip:
                     FirstText   = $(if ($first.Count) { $first[0].Text } else { '' })
                     Headers     = @($grid.Columns | ForEach-Object { [string]$_.Header })
                     MatrixRows  = $grid.Items.Count
+                    Frozen      = $grid.FrozenColumnCount
+                    ExtentWidth = @(Get-VisualDescendants $grid | Where-Object { $_ -is [System.Windows.Controls.ScrollViewer] } | ForEach-Object { $_.ExtentWidth } | Select-Object -First 1)[0]
                 }
             }
             finally { $w.Close() }
@@ -50,6 +53,12 @@ Describe 'The window of a window test <Theme>' -ForEach $script:ThemeCase -Skip:
         $script:Opened.Headers.Count | Should -Be ($script:Opened.Items + 3)
         $script:Opened.Headers[1] | Should -Be 'Computer'
         $script:Opened.Headers[-1] | Should -Be 'Result'
+    }
+
+    It 'keeps the Repair and Computer columns in view while the check columns scroll sideways' {
+        # One column for each of the 27 checks is wider than the grid, so the matrix scrolls sideways (the proof of concept window does the same).
+        $script:Opened.Frozen | Should -BeGreaterOrEqual 2
+        $script:Opened.ExtentWidth | Should -BeGreaterThan 0
     }
 
     It 'has sample computers in the matrix' {

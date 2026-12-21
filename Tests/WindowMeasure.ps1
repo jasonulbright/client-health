@@ -84,6 +84,8 @@ $script:MeasureFunctions = {
             elseif ($e -is [System.Windows.Controls.TextBox]) { $text = $e.Text; $fg = $e.Foreground }
             if ([string]::IsNullOrWhiteSpace($text)) { continue }
             if (-not (Test-VisibleInTree $e)) { continue }
+            # The text of a disabled control is an inactive component: it has no contrast requirement (WCAG 2.1, 1.4.3). The button state tests read it.
+            if (-not $e.IsEnabled) { continue }
             if ($e.ActualWidth -le 0 -or $e.ActualHeight -le 0) { continue }
             $sc = Get-SolidColor $fg
             if (-not $sc) { continue }
@@ -139,6 +141,8 @@ $script:MeasureFunctions = {
         foreach ($e in (Get-VisualDescendants $Window)) {
             if ($e -isnot [System.Windows.FrameworkElement] -or -not $e.Name) { continue }
             if (-not (Test-VisibleInTree $e) -or $e.ActualWidth -le 0) { continue }
+            # A column header of a grid is part of the grid, which scrolls sideways when it has many columns.
+            if ($e -is [System.Windows.Controls.Primitives.DataGridColumnHeader]) { continue }
             if ($e -isnot [System.Windows.Controls.Primitives.ButtonBase] -and $e -isnot [System.Windows.Controls.TextBox] -and $e -isnot [System.Windows.Controls.Primitives.Selector] -and $e -isnot [System.Windows.Controls.TreeView]) { continue }
             $p = $e.TransformToAncestor($Window).Transform([System.Windows.Point]::new(0, 0))
             # A control below the visible part of a scroll viewer that shows its vertical bar is reachable by scrolling.
