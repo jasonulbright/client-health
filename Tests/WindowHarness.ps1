@@ -49,6 +49,91 @@ $script:HarnessBootstrap = {
     }
     Import-Module (Join-Path $Root 'Lib\SuiteCommon\SuiteCommon.psd1') -Global -DisableNameChecking
 
+    # The main window gets its checks and its matrix columns from the start script itself. The functions of the start script (Initialize-CheckList,
+    # Update-Matrix, New-StatusColumn and the others) and its statements that build the two tables are read from start-clienthealth.ps1 and run
+    # in this runspace, so a test window shows the same list and the same columns as the real window: one item for each check file, all ticked
+    # as the start script ticks them, and one matrix column for each ticked check. A copy of that code in a test would drift from the script.
+    function Initialize-TestMainWindow {
+        param($Window)
+        $startPath = Join-Path $Root 'start-clienthealth.ps1'
+        $tokens = $null; $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($startPath, [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors -and $parseErrors.Count -gt 0) { throw ('start-clienthealth.ps1 does not parse: ' + $parseErrors[0].Message) }
+        if (-not (Get-Module -Name 'ClientHealth')) { Import-Module -Name (Join-Path $Root 'Module\ClientHealth.psd1') -Global -DisableNameChecking }
+        if (-not (Test-Path variable:global:HarnessStartFunction)) { $global:HarnessStartFunction = @{} }
+        $global:window = $Window
+        $global:CheckListLoading = $false
+        $functionText = New-Object -TypeName 'System.Text.StringBuilder'
+        $statementText = New-Object -TypeName 'System.Text.StringBuilder'
+        foreach ($statement in $ast.EndBlock.Statements) {
+            $text = $statement.Extent.Text
+            if ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                $known = $global:HarnessStartFunction.ContainsKey($statement.Name)
+                if ((-not $known) -and (Get-Command -Name $statement.Name -ErrorAction SilentlyContinue)) { continue }
+                $global:HarnessStartFunction[$statement.Name] = $true
+                [void]$functionText.AppendLine(($text -replace '^function\s+', 'function global:'))
+                continue
+            }
+            $isData = ($text -match '^(\[void\])?\$tbl(Check|Matrix)\b') -or ($text -match '^\$(lstChecks|gridMatrix)\.ItemsSource\b') -or
+                ($text -match '^\$script:(AllCheck|RunCheckId|Latest|ResultList|ResultNotices|IsBusy|StatusCellStyle|BulkTick|ActionsEnabled|Credential|BgState|CellText|TargetKinds)\b') -or
+                ($text -match '^\$\w+\s*=\s*\$window\.FindName\(')
+            if ($isData) { [void]$statementText.AppendLine(([regex]::Replace($text, '^\$(?!global:|script:)(\w+)(\s*=)', '$global:$1$2'))) }
+        }
+        $code = (($functionText.ToString() + [Environment]::NewLine + $statementText.ToString()) -replace '\$script:', '$global:')
+        . ([scriptblock]::Create($code))
+        # The start script reads the Checks folder, ticks the default checks and builds the matrix columns for the ticked checks.
+        Initialize-CheckList
+        # Every check is ticked, so that every column is on screen and measured (the start script leaves the on-demand check unticked).
+        $global:CheckListLoading = $true
+        try { foreach ($row in $global:tblCheck.Rows) { $row['Selected'] = $true } }
+        finally { $global:CheckListLoading = $false }
+        Update-Matrix -KeepSelection
+        # Sample computers under those columns, so the cells show real text in every result color.
+        Set-TestMatrixRow -Row @(
+            [pscustomobject]@{ Selected = $true; CanRepair = $true; Computer = 'computer-a'; Worst = 'Fail' }
+            [pscustomobject]@{ Selected = $false; CanRepair = $false; Computer = 'computer-b'; Worst = 'Pass'; Cell = 'Pass' }
+        )
+        $items = $Window.FindName('lstChecks').Items.Count
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $Root 'Checks') -Filter '*.ps1' -File).Count
+        if ($items -lt 1) { throw 'The main window opened with no checks in the Checks list. A window test needs the real checks.' }
+        if ($items -ne $files) { throw ('The Checks list holds {0} items, and the Checks folder holds {1} files.' -f $items, $files) }
+        $ticked = @($global:tblCheck.Rows | Where-Object { [bool]$_['Selected'] }).Count
+        if ($ticked -ne $items) { throw ('{0} of {1} checks are ticked. A window test ticks all of them.' -f $ticked, $items) }
+        $columns = $Window.FindName('gridMatrix').Columns.Count
+        if ($columns -ne ($ticked + 3)) { throw ('The matrix has {0} columns for {1} ticked checks. It needs {2}.' -f $columns, $ticked, ($ticked + 3)) }
+    }
+
+    # Puts sample computers into the matrix table of the main window. A row has Selected, CanRepair, Computer, Worst and an optional Cell
+    # (the text of every check cell; without it the cells run through the seven result texts of the window).
+    function Set-TestMatrixRow {
+        param([object[]]$Row)
+        $table = $global:tblMatrix
+        $grid = $global:gridMatrix
+        $grid.ItemsSource = $null
+        $table.DefaultView.RowFilter = ''
+        $table.Rows.Clear()
+        $cycle = @('Pass', 'Fail', 'Restart', 'Error', 'Offline', 'Not run', 'On demand')
+        $count = @($table.Columns | Where-Object { $_.ColumnName -match '^C\d+$' }).Count
+        $k = 0
+        foreach ($r in $Row) {
+            $new = $table.NewRow()
+            $new['Selected'] = [bool]$r.Selected
+            $new['CanRepair'] = [bool]$r.CanRepair
+            $new['HasFinding'] = ([string]$r.Worst -ne 'Pass')
+            $new['Computer'] = [string]$r.Computer
+            $new['Worst'] = [string]$r.Worst
+            $new['Search'] = [string]$r.Computer
+            for ($i = 0; $i -lt $count; $i++) {
+                $text = if ($r.PSObject.Properties['Cell'] -and $r.Cell) { [string]$r.Cell } else { $cycle[($i + $k) % $cycle.Count] }
+                $new[('C{0}' -f $i)] = $text
+                $new[('T{0}' -f $i)] = ('{0}: finding text of the check.' -f $text)
+            }
+            $table.Rows.Add($new)
+            $k++
+        }
+        $grid.ItemsSource = $table.DefaultView
+    }
+
     function Open-TestWindow {
         param([string]$XamlPath, [bool]$Dark = $true, [double]$Width = 0, [double]$Height = 0, [string]$XamlText)
         [xml]$xaml = if ($XamlText) { $XamlText } else { [System.IO.File]::ReadAllText($XamlPath) }
@@ -62,6 +147,8 @@ $script:HarnessBootstrap = {
         if ($Width -le 0 -or $Height -le 0) { $wa = [System.Windows.SystemParameters]::WorkArea; $Width = [Math]::Max(1280, [int]$wa.Width); $Height = [Math]::Max(800, [int]$wa.Height) }
         $w.Width = $Width; $w.Height = $Height
         [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($w, $(if ($Dark) { 'Dark.Steel' } else { 'Light.Blue' }))
+        # The main window gets the real checks and the matrix columns before it is shown. A window with no checks fails here.
+        if ($w.FindName('lstChecks') -and $w.FindName('gridMatrix')) { Initialize-TestMainWindow -Window $w }
         $w.Show()
         Sync-Layout $w
         # MetroWindow fades its root grid in; measure after the fade ends.

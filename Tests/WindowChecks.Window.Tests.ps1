@@ -1,0 +1,73 @@
+# Every window test opens the main window with the real checks. Open-TestWindow loads them with the code of the start script
+# (Initialize-TestMainWindow), so a window test never measures an empty Checks list or a matrix with no check columns.
+BeforeDiscovery {
+    . "$PSScriptRoot\WindowHarness.ps1"
+    $script:WindowGuard = Test-WindowTestsAllowed
+    $script:ThemeCase = @(@{ Dark = $true; Theme = 'dark' }, @{ Dark = $false; Theme = 'light' })
+}
+
+BeforeAll {
+    . "$PSScriptRoot\WindowHarness.ps1"
+    $script:WindowGuard = Test-WindowTestsAllowed
+    $script:Root = Split-Path -Parent $PSScriptRoot
+    $script:CheckFile = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Checks') -Filter '*.ps1' -File)
+}
+
+AfterAll { if ($script:WindowGuard.Allowed) { Close-WpfSession } }
+
+Describe 'The window of a window test <Theme>' -ForEach $script:ThemeCase -Skip:(-not $script:WindowGuard.Allowed) {
+    BeforeAll {
+        $script:Opened = Invoke-WpfSta -Arguments @{ Dark = $Dark } -Script {
+            $w = Open-TestWindow -XamlPath (Join-Path $Root 'MainWindow.xaml') -Dark $Arguments.Dark
+            try {
+                $list = $w.FindName('lstChecks'); $grid = $w.FindName('gridMatrix')
+                $first = @(Get-VisualDescendants $list | Where-Object { $_ -is [System.Windows.Controls.TextBlock] -and $_.Text } | Select-Object -First 1)
+                [pscustomobject]@{
+                    Items       = $list.Items.Count
+                    Ticked      = @($global:tblCheck.Rows | Where-Object { [bool]$_['Selected'] }).Count
+                    FirstText   = $(if ($first.Count) { $first[0].Text } else { '' })
+                    Headers     = @($grid.Columns | ForEach-Object { [string]$_.Header })
+                    MatrixRows  = $grid.Items.Count
+                }
+            }
+            finally { $w.Close() }
+        }
+    }
+
+    It 'lists one item for each check file, with a name' {
+        $script:Opened.Items | Should -BeGreaterThan 0
+        $script:Opened.Items | Should -Be $script:CheckFile.Count
+        $script:Opened.FirstText | Should -Not -BeNullOrEmpty
+    }
+
+    It 'has all the checks ticked' {
+        $script:Opened.Ticked | Should -Be $script:Opened.Items
+    }
+
+    It 'has the matrix columns Repair, Computer, one for each check, and Result' {
+        $script:Opened.Headers.Count | Should -Be ($script:Opened.Items + 3)
+        $script:Opened.Headers[1] | Should -Be 'Computer'
+        $script:Opened.Headers[-1] | Should -Be 'Result'
+    }
+
+    It 'has sample computers in the matrix' {
+        $script:Opened.MatrixRows | Should -BeGreaterThan 0
+    }
+}
+
+Describe 'The window tests keep the checks' {
+    It 'loads the start script code in Open-TestWindow before the window is shown' {
+        $text = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'WindowHarness.ps1') -Raw
+        $text | Should -Match "(?s)Initialize-TestMainWindow -Window \`$w.{0,40}\`$w\.Show\(\)"
+        $text | Should -Match 'Initialize-CheckList'
+        $text | Should -Match "(?s)if \(\`$items -lt 1\) \{ throw"
+    }
+
+    It 'has no test that gives the Checks list or the matrix its own rows' {
+        $bad = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File |
+                Where-Object { $_.Name -notin 'WindowHarness.ps1', 'WindowChecks.Window.Tests.ps1', 'StartProbe.ps1', 'ComponentSource.Tests.ps1' -and $_.Name -notlike 'StartScript*' } |
+                Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '(lstChecks|gridMatrix|\$g|\$dsG)\.ItemsSource\s*=|\.ItemsSource\s*=\s*@\(\$Arguments' } |
+                ForEach-Object { $_.Name })
+        $bad | Should -BeNullOrEmpty -Because ('these files set ItemsSource of a main window grid: ' + ($bad -join ', '))
+    }
+}

@@ -36,6 +36,8 @@ BeforeAll {
         foreach ($p in $short[0].PSObject.Properties) {
             $long | Add-Member -NotePropertyName $p.Name -NotePropertyValue $(if ($p.Value -is [string]) { $script:LongText } else { $p.Value })
         }
+        # Every check cell of the long row is long too.
+        $long | Add-Member -NotePropertyName Cell -NotePropertyValue $script:LongText
         $script:ShortAndLong[$grid] = @{ Short = $short; Long = $long }
     }
 
@@ -104,10 +106,10 @@ BeforeAll {
                         }
                     }
                 }
-                foreach ($name in $Arguments.Sets.Keys) { $g = $win.FindName($name); if ($g) { $g.ItemsSource = @($Arguments.Sets[$name].Short) } }
+                Set-TestMatrixRow -Row @($Arguments.Sets['gridMatrix'].Short)
                 Wait-Layout $win
                 $shortRows = @(Read-Grids $false)
-                foreach ($name in $Arguments.Sets.Keys) { $g = $win.FindName($name); if ($g) { $g.ItemsSource = @($Arguments.Sets[$name].Short) + @($Arguments.Sets[$name].Long) } }
+                Set-TestMatrixRow -Row (@($Arguments.Sets['gridMatrix'].Short) + @($Arguments.Sets['gridMatrix'].Long))
                 Wait-Layout $win
                 $longRows = @(Read-Grids $true)
                 [pscustomobject]@{ Short = $shortRows; Long = $longRows }

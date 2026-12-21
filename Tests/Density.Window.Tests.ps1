@@ -40,10 +40,7 @@ BeforeAll {
             $dsCfg = $Arguments.Config
             $dsW = Open-TestWindow -XamlPath (Join-Path $Root $dsCfg.Xaml) -Dark $Arguments.Dark -Width $Arguments.W -Height $Arguments.H
             try {
-                foreach ($dsGrid in $Arguments.Rows.Keys) {
-                    $dsG = $dsW.FindName($dsGrid)
-                    if ($dsG) { $dsG.ItemsSource = @($Arguments.Rows[$dsGrid]) }
-                }
+                Set-TestMatrixRow -Row @($Arguments.Rows['gridMatrix'])
                 Wait-Layout $dsW
                 $dsViews = @(foreach ($dsView in $dsCfg.Views) {
                         foreach ($dsV in $dsCfg.Views) { $dsW.FindName($dsV.Container).Visibility = if ($dsV.Name -eq $dsView.Name) { 'Visible' } else { 'Collapsed' } }

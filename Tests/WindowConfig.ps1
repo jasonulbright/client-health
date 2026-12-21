@@ -16,16 +16,13 @@ $script:AppConfig = @{
     DialogPanes   = @('paneConnection', 'paneAbout')
 }
 
-# Rows of the shape that the shell puts in the grids (a row of the matrix table and a row of the checks table), so the grids show real
-# cell text. The check columns of the matrix are added by the shell at run time, so only the fixed columns have sample rows here.
+# Sample computers for the matrix. Open-TestWindow loads the real checks into the Checks list and builds the matrix columns with the code of the
+# start script (Initialize-TestMainWindow in WindowHarness.ps1). Set-TestMatrixRow puts these computers under those columns. The Checks list
+# has no sample rows: it shows the real checks, and a window with no checks fails when it opens.
 $script:SampleRows = @{
     gridMatrix = @(
         [PSCustomObject]@{ Selected = $true; CanRepair = $true; Computer = 'computer-a'; Worst = 'Fail' }
         [PSCustomObject]@{ Selected = $false; CanRepair = $false; Computer = 'computer-b'; Worst = 'Pass' }
-    )
-    lstChecks = @(
-        [PSCustomObject]@{ Selected = $true; Name = 'ConfigMgr Client'; Tip = 'The client service runs and the client is installed.' }
-        [PSCustomObject]@{ Selected = $false; Name = 'Windows Update Reset'; Tip = 'The Windows Update components work. On Demand: not ticked by default.' }
     )
 }
 
@@ -35,12 +32,10 @@ $script:MainMeasureScript = {
     $cfg = $Arguments.Config
     $w = Open-TestWindow -XamlPath (Join-Path $Root $cfg.Xaml) -Dark $Arguments.Dark -Width $Arguments.W -Height $Arguments.H
     try {
-    foreach ($grid in $Arguments.Rows.Keys) {
-        $g = $w.FindName($grid)
-        $g.ItemsSource = @($Arguments.Rows[$grid])
-        # The first row is selected, so that the selected state (white text on the highlight) is measured too.
-        if (@($Arguments.Rows[$grid]).Count -gt 0) { $g.SelectedIndex = 0 }
-    }
+    Set-TestMatrixRow -Row @($Arguments.Rows['gridMatrix'])
+    # The first row of each grid is selected, so that the selected state (white text on the highlight) is measured too.
+    $w.FindName('gridMatrix').SelectedIndex = 0
+    $w.FindName('lstChecks').SelectedIndex = 0
     # Entered text, so the contrast of the input text is measured too.
     $w.FindName('txtNames').Text = 'computer-a, computer-b'
     $w.FindName('txtList').Text = 'C:\lists\computers.txt'
