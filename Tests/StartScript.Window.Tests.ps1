@@ -19,6 +19,7 @@ BeforeDiscovery {
 BeforeAll {
     . "$PSScriptRoot\WindowHarness.ps1"
     . "$PSScriptRoot\StartProbe.ps1"
+    $script:WindowGuard = Test-WindowTestsAllowed
     $script:Root = Split-Path -Parent $PSScriptRoot
     function Get-Brightness([string]$Hex) {
         $h = $Hex.TrimStart('#'); if ($h.Length -eq 8) { $h = $h.Substring(2) }
