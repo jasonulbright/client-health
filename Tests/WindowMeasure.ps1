@@ -141,7 +141,7 @@ $script:MeasureFunctions = {
         foreach ($e in (Get-VisualDescendants $Window)) {
             if ($e -isnot [System.Windows.FrameworkElement] -or -not $e.Name) { continue }
             if (-not (Test-VisibleInTree $e) -or $e.ActualWidth -le 0) { continue }
-            # A column header of a grid is part of the grid, which scrolls sideways when it has many columns.
+            # The filler header of a grid (PART_FillerColumnHeader) spans the scrolled width of a grid with many columns.
             if ($e -is [System.Windows.Controls.Primitives.DataGridColumnHeader]) { continue }
             if ($e -isnot [System.Windows.Controls.Primitives.ButtonBase] -and $e -isnot [System.Windows.Controls.TextBox] -and $e -isnot [System.Windows.Controls.Primitives.Selector] -and $e -isnot [System.Windows.Controls.TreeView]) { continue }
             $p = $e.TransformToAncestor($Window).Transform([System.Windows.Point]::new(0, 0))

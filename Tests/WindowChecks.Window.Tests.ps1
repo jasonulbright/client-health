@@ -32,6 +32,10 @@ Describe 'The window of a window test <Theme>' -ForEach $script:ThemeCase -Skip:
                     Headers     = @($grid.Columns | ForEach-Object { [string]$_.Header })
                     MatrixRows  = $grid.Items.Count
                     Frozen      = $grid.FrozenColumnCount
+                    FrozenWidth = @($grid.Columns | Select-Object -First 2 | ForEach-Object { $_.ActualWidth } | Measure-Object -Sum).Sum
+                    Viewport    = @(Get-VisualDescendants $grid | Where-Object { $_ -is [System.Windows.Controls.ScrollViewer] } | ForEach-Object { $_.ViewportWidth } | Select-Object -First 1)[0]
+                    Enabled     = @('btnScan', 'btnChecksAll', 'btnChecksNone', 'btnChecksReload', 'rbLocal') | Where-Object { $w.FindName($_).IsEnabled }
+                    Disabled    = @('btnCancelWork') | Where-Object { -not $w.FindName($_).IsEnabled }
                     ExtentWidth = @(Get-VisualDescendants $grid | Where-Object { $_ -is [System.Windows.Controls.ScrollViewer] } | ForEach-Object { $_.ExtentWidth } | Select-Object -First 1)[0]
                 }
             }
@@ -59,6 +63,12 @@ Describe 'The window of a window test <Theme>' -ForEach $script:ThemeCase -Skip:
         # One column for each of the 27 checks is wider than the grid, so the matrix scrolls sideways (the proof of concept window does the same).
         $script:Opened.Frozen | Should -BeGreaterOrEqual 2
         $script:Opened.ExtentWidth | Should -BeGreaterThan 0
+        $script:Opened.FrozenWidth | Should -BeLessThan $script:Opened.Viewport -Because 'the frozen columns must leave room for the check columns'
+    }
+
+    It 'has the idle controls enabled, so that the contrast tests that skip disabled text still measure them' {
+        @($script:Opened.Enabled).Count | Should -Be 5
+        @($script:Opened.Disabled).Count | Should -Be 1
     }
 
     It 'has sample computers in the matrix' {
@@ -77,7 +87,7 @@ Describe 'The window tests keep the checks' {
     It 'has no test that gives the Checks list or the matrix its own rows' {
         $bad = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File |
                 Where-Object { $_.Name -notin 'WindowHarness.ps1', 'WindowChecks.Window.Tests.ps1', 'StartProbe.ps1', 'ComponentSource.Tests.ps1' -and $_.Name -notlike 'StartScript*' } |
-                Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '(lstChecks|gridMatrix|\$g|\$dsG)\.ItemsSource\s*=|\.ItemsSource\s*=\s*@\(\$Arguments' } |
+                Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '\.ItemsSource\s*=' } |
                 ForEach-Object { $_.Name })
         $bad | Should -BeNullOrEmpty -Because ('these files set ItemsSource of a main window grid: ' + ($bad -join ', '))
     }

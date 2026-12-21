@@ -69,7 +69,7 @@ $script:HarnessBootstrap = {
             $text = $statement.Extent.Text
             if ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
                 $known = $global:HarnessStartFunction.ContainsKey($statement.Name)
-                if ((-not $known) -and (Get-Command -Name $statement.Name -ErrorAction SilentlyContinue)) { continue }
+                if ((-not $known) -and (Get-Command -Name $statement.Name -ErrorAction SilentlyContinue)) { throw ('The start script function {0} has the name of a command that exists already. The test window cannot load it.' -f $statement.Name) }
                 $global:HarnessStartFunction[$statement.Name] = $true
                 [void]$functionText.AppendLine(($text -replace '^function\s+', 'function global:'))
                 continue
@@ -81,6 +81,26 @@ $script:HarnessBootstrap = {
         }
         $code = (($functionText.ToString() + [Environment]::NewLine + $statementText.ToString()) -replace '\$script:', '$global:')
         . ([scriptblock]::Create($code))
+        # A variable that the code on the path of Initialize-CheckList reads and that nothing assigns (the whitelist of statements above missed a new
+        # top-level variable) stops the test. The path is every loaded function that Initialize-CheckList and Update-Matrix call, directly or not.
+        $loaded = [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$null, [ref]$null)
+        $functions = @{}
+        foreach ($f in $loaded.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $functions[($f.Name -replace '^global:', '')] = $f }
+        $path = New-Object -TypeName 'System.Collections.Generic.HashSet[string]'
+        $queue = New-Object -TypeName 'System.Collections.Generic.Queue[string]'
+        $queue.Enqueue('Initialize-CheckList'); $queue.Enqueue('Update-Matrix')
+        while ($queue.Count -gt 0) {
+            $name = $queue.Dequeue()
+            if (-not $functions.ContainsKey($name) -or -not $path.Add($name)) { continue }
+            foreach ($c in $functions[$name].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) { $queue.Enqueue([string]$c.GetCommandName()) }
+        }
+        $assigned = @($loaded.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | ForEach-Object { $_.Left.VariablePath.UserPath })
+        $used = @(foreach ($name in $path) {
+                $functions[$name].FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.IsGlobal }, $true) |
+                    ForEach-Object { $_.VariablePath.UserPath -replace '^global:', '' }
+            })
+        $unset = @($used | Select-Object -Unique | Where-Object { ($assigned -notcontains $_) -and ($assigned -notcontains ('global:' + $_)) -and -not (Test-Path ('variable:global:' + $_)) })
+        if ($unset.Count -gt 0) { throw ('The start script code reads variables that the test window does not set: ' + ($unset -join ', ')) }
         # The start script reads the Checks folder, ticks the default checks and builds the matrix columns for the ticked checks.
         Initialize-CheckList
         # Every check is ticked, so that every column is on screen and measured (the start script leaves the on-demand check unticked).
