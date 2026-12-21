@@ -89,7 +89,7 @@ $script:HarnessBootstrap = {
         $global:HarnessDark = $Dark
         $global:HarnessActiveView = $ActiveView
         # Each view definition has a Name (the active view name) and a Button (the x:Name of its sidebar button).
-        $viewButtons = @(foreach ($v in $Views) { @{ Name = $v.Name; Button = $Window.FindName($v.Button) } })
+        $viewButtons = @(foreach ($v in $Views) { if ($v.Button) { @{ Name = $v.Name; Button = $Window.FindName($v.Button) } } })
         Initialize-SuiteTheme -Window $Window -IsDarkGetter { [bool]$global:HarnessDark } -ActiveViewGetter { $global:HarnessActiveView } `
             -ViewButtons $viewButtons -OptionsButton $(if ($OptionsButtonName) { $Window.FindName($OptionsButtonName) }) `
             -LogLabel $(if ($LogLabelName) { $Window.FindName($LogLabelName) }) -Brushes (Get-SuiteBrushOverride $Window)

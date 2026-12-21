@@ -26,10 +26,6 @@ Describe 'Compact density at 1080p' {
         [int]$w.GetAttribute('MinHeight') | Should -BeLessOrEqual 640
     }
 
-    It 'sizes the sidebar view buttons between 34 and 36 px' {
-        [double](Get-StyleValue 'ViewButtonStyle' 'Height') | Should -BeIn 34, 35, 36
-    }
-
     It 'sizes the inline buttons and the single-line boxes between 26 and 28 px' {
         [double](Get-StyleValue 'SquareInlineButtonStyle' 'Height') | Should -BeGreaterOrEqual 26
         [double](Get-StyleValue 'SquareInlineButtonStyle' 'Height') | Should -BeLessOrEqual 28
@@ -40,25 +36,31 @@ Describe 'Compact density at 1080p' {
         }
     }
 
-    It 'gives every grid rows of 24 to 26 px and a 26 px column header from the one shared style' {
-        [double](Get-StyleValue 'ViewDataGrid' 'RowHeight') | Should -BeGreaterOrEqual 24
-        [double](Get-StyleValue 'ViewDataGrid' 'RowHeight') | Should -BeLessOrEqual 26
+    It 'gives every grid rows of 28 px (D-108) and a 26 px column header from the one shared style' {
+        [double](Get-StyleValue 'ViewDataGrid' 'RowHeight') | Should -Be 28
         [double](Get-StyleValue 'ViewDataGrid' 'ColumnHeaderHeight') | Should -Be 26
         foreach ($g in @($script:Xaml.SelectNodes('//w:DataGrid', $script:Ns))) {
             $g.GetAttribute('RowHeight') | Should -BeNullOrEmpty -Because 'the row height has one place: ViewDataGrid'
-            $g.GetAttribute('ColumnHeaderHeight') | Should -BeNullOrEmpty -Because 'the header height has one place: ViewDataGrid'
             $g.GetAttribute('Style') | Should -Match 'ViewDataGrid' -Because $g.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
         }
     }
 
-    It 'gives every data grid one star column, or wrapped star columns, so the columns use the width' {
-        foreach ($g in @($script:Xaml.SelectNodes('//w:DataGrid', $script:Ns))) {
-            $name = $g.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
-            $star = @($g.SelectNodes('.//w:DataGridTextColumn[contains(@Width, "*")] | .//w:DataGridTemplateColumn[contains(@Width, "*")]', $script:Ns))
-            $star.Count | Should -BeGreaterOrEqual 1 -Because $name
-            if ($star.Count -gt 1) {
-                foreach ($col in $star) { $col.GetAttribute('ElementStyle') | Should -Match 'GridCellWrapStyle' -Because $name }
-            }
+    It 'gives the matrix a header of two lines, because the header of a check wraps' {
+        $grid = $script:Xaml.SelectSingleNode("//w:DataGrid[@x:Name='gridMatrix']", $script:Ns)
+        [double]$grid.GetAttribute('ColumnHeaderHeight') | Should -Be 40
+        foreach ($g in @($script:Xaml.SelectNodes('//w:DataGrid[@x:Name!="gridMatrix"]', $script:Ns))) { $g.GetAttribute('ColumnHeaderHeight') | Should -BeNullOrEmpty }
+    }
+
+    It 'sets no font weight on a list row (D-108): rows and check list items show regular text' {
+        foreach ($k in 'ViewDataGridRow', 'GridCellStyle', 'GridCellTextStyle', 'CheckListItemStyle') {
+            $style = $script:Xaml.SelectSingleNode("//w:Style[@x:Key='$k']", $script:Ns)
+            $style | Should -Not -BeNullOrEmpty -Because $k
+            $style.SelectSingleNode("w:Setter[@Property='FontWeight']", $script:Ns) | Should -BeNullOrEmpty -Because $k
         }
+        $script:Xaml.SelectSingleNode("//w:ListBox[@x:Name='lstChecks']//w:CheckBox[@FontWeight]", $script:Ns) | Should -BeNullOrEmpty
+    }
+
+    It 'sizes a check in the list at 28 px' {
+        [double](Get-StyleValue 'CheckListItemStyle' 'MinHeight') | Should -Be 28
     }
 }

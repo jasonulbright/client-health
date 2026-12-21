@@ -83,18 +83,26 @@ Describe 'Main window XAML' -Skip:(-not $script:WindowGuard.Allowed) {
 }
 
 Describe 'Window XAML text' {
-    It 'has the container and the sidebar button of view <View>' -ForEach @($script:AppConfig.Views | ForEach-Object { @{ View = $_.Name; Container = $_.Container; Button = $_.Button } }) {
+    It 'has the container of view <View>' -ForEach @($script:AppConfig.Views | ForEach-Object { @{ View = $_.Name; Container = $_.Container } }) {
         $script:XamlText | Should -Match ('x:Name="{0}"' -f $Container)
-        $script:XamlText | Should -Match ('x:Name="{0}"' -f $Button)
     }
 
-    It 'lists in the configuration every view that the script switches to' {
-        $m = [regex]::Match($script:ShellText, "function Set-ActiveView[\s\S]*?ValidateSet\(([^)]*)\)")
-        $m.Success | Should -BeTrue
-        $views = @([regex]::Matches($m.Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
-        $configured = @($script:AppConfig.Views | ForEach-Object { $_.Name })
-        @($views | Where-Object { $configured -notcontains $_ }) | Should -BeNullOrEmpty
-        @($configured | Where-Object { $views -notcontains $_ }) | Should -BeNullOrEmpty
+    It 'has one surface and no tab, no sidebar and no view switch' {
+        # The checks are on the main surface with the matrix (owner, 2026-12-21): no tab switch to tick a check.
+        $script:AppConfig.Views.Count | Should -Be 1
+        $script:ShellText | Should -Not -Match 'function Set-ActiveView'
+        $script:XamlText | Should -Not -Match '<TabControl|<TabItem|btnView'
+    }
+
+    It 'has the regions of the proof of concept window: Targets, Credential and Checks on the left, the actions, the filter, the matrix and the findings on the right' {
+        foreach ($n in 'rbLocal', 'rbNames', 'rbList', 'rbGroup', 'rbOu', 'txtNames', 'txtList', 'txtGroup', 'txtOu', 'chkChildOUs', 'chkDisabled', 'txtServer',
+            'chkAltCred', 'btnSetCred', 'txtCred', 'lstChecks', 'btnChecksAll', 'btnChecksNone', 'btnChecksReload', 'txtThrottle',
+            'btnScan', 'btnRepair', 'chkDryRun', 'btnExport', 'btnCancelWork', 'txtFilter', 'chkOnlyFindings', 'btnTickFindings', 'btnClearTicks',
+            'gridMatrix', 'txtDetail', 'barProgress', 'txtStatus') {
+            $script:XamlText | Should -Match ('x:Name="{0}"' -f $n)
+        }
+        foreach ($h in 'Targets', 'Credential', 'Checks') { $script:XamlText | Should -Match ('<GroupBox Header="{0}"' -f $h) }
+        $script:XamlText | Should -Match 'FrozenColumnCount="2"'
     }
 
     It 'passes the SuiteTheme palette overrides of the window to Initialize-SuiteTheme' {

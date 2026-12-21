@@ -126,8 +126,8 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
         $script:Result = @($script:Measured['{0}|{1}' -f $Theme, $Size])[0]
     }
 
-    It 'has a text grid in each of the views with rows' {
-        @($script:Result.Short | Where-Object { $_.Columns.Count -gt 0 }).Count | Should -BeGreaterOrEqual 2
+    It 'has the matrix with its columns' {
+        @($script:Result.Short | Where-Object { $_.Grid -eq 'gridMatrix' -and $_.Columns.Count -gt 0 }).Count | Should -Be 1
     }
 
     It 'fits a column that does not take the free width to its widest cell text' {
@@ -146,9 +146,6 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
                 if (@($stars | Where-Object { -not $_.Wraps -and -not $_.IsLast }).Count -gt 0) { '{0}/{1}: {2}' -f $g.View, $g.Grid, (($stars | ForEach-Object { '"{0}"' -f $_.Header }) -join ', ') }
             })
         $bad | Should -BeNullOrEmpty -Because ('grids with columns that share the free width: ' + ($bad -join '; '))
-        $checks = @($script:Result.Short | Where-Object { $_.Grid -eq 'gridChecks' })[0]
-        ($checks.Columns | Measure-Object -Property Actual -Sum).Sum | Should -BeGreaterOrEqual ($checks.Width - 30)
-        @($checks.Columns | Where-Object { $_.Wraps }).Count | Should -Be 2
     }
     It 'makes no column wider than 700 px, also with a very long text' {
         $bad = @(foreach ($g in @($script:Result.Short) + @($script:Result.Long)) {
