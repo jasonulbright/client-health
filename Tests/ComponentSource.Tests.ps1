@@ -291,10 +291,11 @@ Describe 'Copy and removal through a share that the test provides' {
         $fs = [System.IO.File]::Create($big); $fs.SetLength(9MB); $fs.Close()
         $state = [hashtable]::Synchronized(@{ Step = ''; Cancel = $false; SourceCopied = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); SeenBeforeFolder = $null })
         # The mock of New-Item runs when the folder is made: it records the list at that time, and sets Cancel for the first block.
-        $global:ChTestState = $state
+        Set-Variable -Scope Global -Name ChTestState -Value $state
         Mock -ModuleName ClientHealth -CommandName New-Item -MockWith {
-            $global:ChTestState['SeenBeforeFolder'] = @($global:ChTestState['SourceCopied']).Count
-            $global:ChTestState['Cancel'] = $true
+            $chState = Get-Variable -Scope Global -Name ChTestState -ValueOnly
+            $chState['SeenBeforeFolder'] = @($chState['SourceCopied']).Count
+            $chState['Cancel'] = $true
             Microsoft.PowerShell.Management\New-Item @PesterBoundParameters
         }
         $r = Copy-ClientHealthSource -Source $big -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0004' -State $state -WarningAction SilentlyContinue

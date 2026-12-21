@@ -27,7 +27,7 @@ Describe 'The window of a window test <Theme>' -ForEach $script:ThemeCase -Skip:
                 $first = @(Get-VisualDescendants $list | Where-Object { $_ -is [System.Windows.Controls.TextBlock] -and $_.Text } | Select-Object -First 1)
                 [pscustomobject]@{
                     Items       = $list.Items.Count
-                    Ticked      = @($global:tblCheck.Rows | Where-Object { [bool]$_['Selected'] }).Count
+                    Ticked      = @((Get-Variable -Scope Global -Name tblCheck -ValueOnly).Rows | Where-Object { [bool]$_['Selected'] }).Count
                     FirstText   = $(if ($first.Count) { $first[0].Text } else { '' })
                     Headers     = @($grid.Columns | ForEach-Object { [string]$_.Header })
                     MatrixRows  = $grid.Items.Count

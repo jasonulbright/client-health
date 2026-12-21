@@ -1294,10 +1294,16 @@ function Remove-ClientHealthSetup {
 }
 
 function Get-ClientHealthSourceSetting {
-    # Checks the repair source of the Component Store check (the source box of the window). With no text there is no source. A path
-    # on the target must have a drive letter: a network share does not work through remoting, because the remote session cannot pass
-    # the credential to the share. A path on this computer must exist, and a file is an ISO, WIM or ESD file. Returns IsValid,
-    # Message (a fixed text for the person), Source and Copy (true when the source is copied to the targets first).
+    <#
+    .SYNOPSIS
+        Checks the repair source of the Component Store check (the source box of the window).
+
+    .DESCRIPTION
+        With no text there is no source. A path on the target must have a drive letter: a network share does not work through
+        remoting, because the remote session cannot pass the credential to the share. A path on this computer must exist, and a
+        file is an ISO, WIM or ESD file. Returns IsValid, Message (a fixed text for the person), Source and Copy (true when the
+        source is copied to the targets first).
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -1466,8 +1472,14 @@ function Copy-ClientHealthSource {
 }
 
 function Remove-ClientHealthSource {
-    # Removes the copy of the repair source from each target (the folders ClientHealthSource-* below %windir%). Returns the names that
-    # kept a copy, in a hashtable with the reason.
+    <#
+    .SYNOPSIS
+        Removes the copy of the repair source from each target.
+
+    .DESCRIPTION
+        Removes the folders ClientHealthSource-* below the Windows folder. Returns the names that kept a copy, in a hashtable
+        with the reason.
+    #>
     param(
         [string[]]$ComputerName = @(),
         [System.Management.Automation.PSCredential]$Credential,

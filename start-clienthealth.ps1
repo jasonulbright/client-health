@@ -180,7 +180,6 @@ $lstChecks       = $window.FindName('lstChecks')
 
 $barProgress      = $window.FindName('barProgress')
 $btnCancelWork    = $window.FindName('btnCancelWork')
-$expLog           = $window.FindName('expLog')
 
 $lblLogOutput = $window.FindName('lblLogOutput')
 $btnOpenLog   = $window.FindName('btnOpenLog')
@@ -660,7 +659,7 @@ function Initialize-CheckList {
 # A tick in the Checks list adds or removes the column of that check in the matrix.
 $script:CheckListLoading = $false
 $tblCheck.Add_ColumnChanged({
-    param($sender, $e)
+    param($objSource, $e)
     if (($e.Column.ColumnName -eq 'Selected') -and -not $script:CheckListLoading -and -not $script:IsBusy) { Update-Matrix -KeepSelection }
 })
 
