@@ -202,7 +202,7 @@ Describe 'The source box of the main window' {
 
     It 'copies the source for a repair, never for a dry run, and removes the copy in a finally block' {
         $script:ShellText | Should -Match '\$hashSource\.Copy -and -not \$A\.WhatIf'
-        $script:ShellText | Should -Match '(?s)finally \{\s*if \(\$arrCopied\.Count -gt 0\) \{\s*\$hashLeft = Remove-ClientHealthSource'
+        $script:ShellText | Should -Match '(?s)finally \{\s*\$arrCopied = @\(\$State\[''SourceCopied''\]\)\s*if \(\$arrCopied\.Count -gt 0\) \{\s*\$hashLeft = Remove-ClientHealthSource'
     }
 
     It 'stops a repair with a clear error for a source that is not valid, before any work starts' {
@@ -278,11 +278,34 @@ Describe 'Copy and removal through a share that the test provides' {
         }
     }
 
-    It 'removes the partial file and the folder entry of a copy that Cancel stops' {
+    It 'does not make a folder when Cancel is set before the copy starts' {
         $state = [hashtable]::Synchronized(@{ Step = ''; Cancel = $true })
         $r = Copy-ClientHealthSource -Source $script:Iso -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0003' -State $state -WarningAction SilentlyContinue
         $r.Failed['fake-target'] | Should -Be 'Cancelled.'
         Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0003') | Should -BeFalse
+    }
+
+    It 'lists the target before it makes the folder, and removes the partial file when Cancel stops the copy' {
+        # The first block of the copy sets Cancel (the file is larger than one block), so the copy stops in the middle.
+        $big = Join-Path -Path $TestDrive -ChildPath 'big.wim'
+        $fs = [System.IO.File]::Create($big); $fs.SetLength(9MB); $fs.Close()
+        $state = [hashtable]::Synchronized(@{ Step = ''; Cancel = $false; SourceCopied = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); SeenBeforeFolder = $null })
+        InModuleScope ClientHealth -Parameters @{ State = $state } {
+            param($State)
+            # The share function runs before the folder is made: it records the list at that time, and then sets Cancel after the first block.
+            $script:TestState = $State
+        }
+        Mock -ModuleName ClientHealth -CommandName New-Item -MockWith {
+            $script:TestState['SeenBeforeFolder'] = @($script:TestState['SourceCopied']).Count
+            $script:TestState['Cancel'] = $true
+            Microsoft.PowerShell.management\New-Item @PSBoundParameters
+        }
+        $r = Copy-ClientHealthSource -Source $big -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0004' -State $state -WarningAction SilentlyContinue
+        $state.SeenBeforeFolder | Should -Be 1 -Because 'the target is on the list before the folder is made'
+        $r.Failed['fake-target'] | Should -Be 'Cancelled.'
+        Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0004\big.wim') | Should -BeFalse -Because 'the partial file is removed'
+        @($r.Copied) | Should -Contain 'fake-target'
+        (Remove-ClientHealthSource -ComputerName @('fake-target') -WarningAction SilentlyContinue).Count | Should -Be 0
     }
 }
 
@@ -311,6 +334,6 @@ Describe 'The window handles the copy, the credential and the matrix as the revi
     }
 
     It 'counts a check that ran but has no column for the finding of the computer' {
-        $script:ShellText | Should -Match 'A check that ran but has no column'
+        $script:ShellText | Should -Match '(?s)A check that ran but has no column.*?\$objHidden = \$script:Latest\[.*?\$boolFinding = \$true.*?\$objNew\[''HasFinding''\] = \$boolFinding'
     }
 }
