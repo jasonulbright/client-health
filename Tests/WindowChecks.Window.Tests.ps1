@@ -10,7 +10,9 @@ BeforeAll {
     . "$PSScriptRoot\WindowHarness.ps1"
     $script:WindowGuard = Test-WindowTestsAllowed
     $script:Root = Split-Path -Parent $PSScriptRoot
-    $script:CheckFile = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Checks') -Filter '*.ps1' -File)
+    $defs = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Checks') -File | Where-Object { $_.Extension -in '.psd1', '.ps1' -and $_.Name -notlike '*.Tests.ps1' })
+    $psd1Base = @($defs | Where-Object { $_.Extension -eq '.psd1' } | ForEach-Object { $_.BaseName.ToLowerInvariant() })
+    $script:CheckFile = @($defs | Where-Object { $_.Extension -eq '.psd1' -or $_.Name -like '*.check.ps1' -or $psd1Base -notcontains $_.BaseName.ToLowerInvariant() })
 }
 
 AfterAll { if ($script:WindowGuard.Allowed) { Close-WpfSession } }

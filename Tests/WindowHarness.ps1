@@ -94,9 +94,12 @@ $script:HarnessBootstrap = {
             [pscustomobject]@{ Selected = $false; CanRepair = $false; Computer = 'computer-b'; Worst = 'Pass'; Cell = 'Pass' }
         )
         $items = $Window.FindName('lstChecks').Items.Count
-        $files = @(Get-ChildItem -LiteralPath (Join-Path $Root 'Checks') -Filter '*.ps1' -File).Count
+        # The check files the way Get-ClientHealthCheck counts them: .psd1 definitions and .ps1 scripts (not *.Tests.ps1), where a .psd1 with the same name as a script describes that script.
+        $defs = @(Get-ChildItem -LiteralPath (Join-Path $Root 'Checks') -File | Where-Object { $_.Extension -in '.psd1', '.ps1' -and $_.Name -notlike '*.Tests.ps1' })
+        $psd1Base = @($defs | Where-Object { $_.Extension -eq '.psd1' } | ForEach-Object { $_.BaseName.ToLowerInvariant() })
+        $files = @($defs | Where-Object { $_.Extension -eq '.psd1' -or $_.Name -like '*.check.ps1' -or $psd1Base -notcontains $_.BaseName.ToLowerInvariant() }).Count
         if ($items -lt 1) { throw 'The main window opened with no checks in the Checks list. A window test needs the real checks.' }
-        if ($items -ne $files) { throw ('The Checks list holds {0} items, and the Checks folder holds {1} files.' -f $items, $files) }
+        if ($items -ne $files) { throw ('The Checks list holds {0} items, and the Checks folder holds {1} check files.' -f $items, $files) }
         $ticked = @($global:tblCheck.Rows | Where-Object { [bool]$_['Selected'] }).Count
         if ($ticked -ne $items) { throw ('{0} of {1} checks are ticked. A window test ticks all of them.' -f $ticked, $items) }
         $columns = $Window.FindName('gridMatrix').Columns.Count
