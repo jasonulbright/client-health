@@ -247,22 +247,11 @@ Describe 'Contrast <Theme>' -ForEach @(@{ Theme = 'dark' }, @{ Theme = 'light' }
 
 Describe 'Selected rows, combo box items and button states <Theme>' -ForEach @(@{ Theme = 'dark' }, @{ Theme = 'light' }) -Skip:(-not $script:WindowGuard.Allowed) {
     # The grids get a selected first row in the measurement. The rows must show white text on the theme highlight.
-    It 'shows a selected row with white text on the highlight in the <View> view' -ForEach @(@{ View = 'Computers' }, @{ View = 'Checks' }) {
+    It 'shows a selected row with white text on the highlight in the <View> view' -ForEach @(@{ View = 'Computers' }) {
         $m = ($script:Measured['{0}|{1}' -f $Theme, $script:Design.Key] | Where-Object View -eq $View)
         $m.Selected.Count | Should -BeGreaterThan 0 -Because 'a selected row is in the view, so the scan is not empty'
         foreach ($r in $m.Selected) {
             $r.IsHighlight | Should -BeTrue -Because ('the backdrop of the selected {0} is {1}' -f $r.Type, $r.Backdrop)
-            $r.TextRatio | Should -BeGreaterOrEqual 4.5 -Because $r.Detail
-        }
-    }
-
-    It 'shows the selected item and a highlighted item of the target box with white text on the highlight' {
-        $m = ($script:Measured['{0}|{1}' -f $Theme, $script:Design.Key] | Where-Object View -eq 'Computers')
-        @($m.ComboItems | Where-Object State -eq 'selected').Count | Should -Be 1
-        @($m.ComboItems | Where-Object State -eq 'highlighted').Count | Should -Be 1
-        foreach ($r in $m.ComboItems) {
-            $r.Applied | Should -BeTrue -Because ('the {0} state of the item is applied' -f $r.State)
-            $r.IsHighlight | Should -BeTrue -Because ('the {0} item shows the theme highlight' -f $r.State)
             $r.TextRatio | Should -BeGreaterOrEqual 4.5 -Because $r.Detail
         }
     }

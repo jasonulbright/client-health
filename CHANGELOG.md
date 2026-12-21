@@ -15,7 +15,7 @@ All notable changes to Client Health are documented in this file.
 - Use the layout of the proof of concept window for the main window: Targets, Credential and Checks on the left, and the actions, the filter, the matrix and the findings on the right.
 - Tick and clear checks in the list on the main window. The Checks view and the sidebar are removed.
 - Show the progress in the status line, with a Cancel button in the action row.
-- Show the log in a drawer below the findings.
+- Show the messages of the run in a drawer below the findings.
 - Check the repair source in the dry run of the Component Store check.
 
 ## [2026.12.19.0005] - 2026-12-19

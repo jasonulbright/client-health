@@ -1137,9 +1137,9 @@ function Invoke-Repair {
         }
         if ($source.Source) {
             $hashSource = @{ Source = $source.Source; Copy = [bool]$source.Copy; FolderName = ('ClientHealthSource-{0}' -f [System.Guid]::NewGuid().ToString('N').Substring(0, 8)) }
-            if ($source.Copy -and $DryRun) { $strSourceLine = ('Component Store source: {0}. A dry run does not copy it.' -f $source.Source) }
-            elseif ($source.Copy) { $strSourceLine = ('Component Store source: {0}. The tool copies it to each target first and removes the copy after the run.' -f $source.Source) }
-            else { $strSourceLine = ('Component Store source: {0}, on each target.' -f $source.Source) }
+            if ($source.Copy -and $DryRun) { $strSourceLine = ('The source of the Component Store check is {0}. A dry run does not copy it.' -f $source.Source) }
+            elseif ($source.Copy) { $strSourceLine = ('The source of the Component Store check is {0}. The app copies it to each target first and removes the copy after the run.' -f $source.Source) }
+            else { $strSourceLine = ('The source of the Component Store check is {0}, on each target.' -f $source.Source) }
             $listLine.Add($strSourceLine)
         }
     }

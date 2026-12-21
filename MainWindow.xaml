@@ -298,7 +298,7 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="Expander">
                             <DockPanel>
-                                <ToggleButton x:Name="Head" DockPanel.Dock="Top" Focusable="True" Cursor="Hand"
+                                <ToggleButton DockPanel.Dock="Top" Focusable="True" Cursor="Hand"
                                               AutomationProperties.Name="Log Output"
                                               IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                                     <ToggleButton.Template>
@@ -445,6 +445,7 @@
                                     <DataTemplate>
                                         <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Content="{Binding Name}"
                                                   ToolTip="{Binding Tip}" FontSize="12"
+                                                  Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                   AutomationProperties.Name="{Binding Name}"/>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>

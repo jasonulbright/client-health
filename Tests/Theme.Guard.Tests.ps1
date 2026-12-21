@@ -186,9 +186,9 @@ Describe 'Blue backgrounds have white text (a)' {
 
     It 'finds the item controls of the main window, so that a rename cannot empty the scan' {
         [xml]$xml = $script:objMainDoc.Text
-        @($xml.SelectNodes("//*[local-name()='ComboBox']")).Count | Should -BeGreaterOrEqual 1
-        @($xml.SelectNodes("//*[local-name()='DataGrid']")).Count | Should -BeGreaterOrEqual 2
-        @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'ComboBoxItem').Count | Should -BeGreaterOrEqual 1
+        @($xml.SelectNodes("//*[local-name()='ListBox']")).Count | Should -BeGreaterOrEqual 1
+        @($xml.SelectNodes("//*[local-name()='DataGrid']")).Count | Should -BeGreaterOrEqual 1
+        @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'ListBoxItem').Count | Should -BeGreaterOrEqual 1
         @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'DataGridCell').Count | Should -BeGreaterOrEqual 1
         @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'DataGridRow').Count | Should -BeGreaterOrEqual 1
     }
