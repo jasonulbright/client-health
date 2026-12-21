@@ -97,6 +97,7 @@ Describe 'Window XAML text' {
     It 'has the regions of the proof of concept window: Targets, Credential and Checks on the left, the actions, the filter, the matrix and the findings on the right' {
         foreach ($n in 'rbLocal', 'rbNames', 'rbList', 'rbGroup', 'rbOu', 'txtNames', 'txtList', 'txtGroup', 'txtOu', 'chkChildOUs', 'chkDisabled', 'txtServer',
             'chkAltCred', 'btnSetCred', 'txtCred', 'lstChecks', 'btnChecksAll', 'btnChecksNone', 'btnChecksReload', 'txtThrottle',
+            'txtComponentSource', 'btnSourceFile', 'btnSourceFolder', 'chkSourceCopy',
             'btnScan', 'btnRepair', 'chkDryRun', 'btnExport', 'btnCancelWork', 'txtFilter', 'chkOnlyFindings', 'btnTickFindings', 'btnClearTicks',
             'gridMatrix', 'txtDetail', 'barProgress', 'txtStatus') {
             $script:XamlText | Should -Match ('x:Name="{0}"' -f $n)

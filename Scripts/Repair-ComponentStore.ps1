@@ -420,6 +420,74 @@ end {
             }
         }
 
+        function Resolve-RepairSource {
+            # Reads the source that the person gave. Returns Ok, Message (the reason when not Ok), Warning (an image of another
+            # build), DismSource (the text for /Source) and the mounted ISO in $State, so that the caller dismounts it.
+            param (
+                [string]$Source,
+                [int]$SourceIndex,
+                [hashtable]$State
+            )
+            $objOut = [pscustomobject][ordered]@{ Ok = $false; Message = ''; Warning = ''; DismSource = '' }
+            $strSource = $Source
+            if (-not (Test-Path -LiteralPath $strSource)) {
+                $objOut.Message = ('The source {0} was not found on {1}.' -f $strSource, $env:COMPUTERNAME)
+                return $objOut
+            }
+            if ($strSource -match '\.iso$') {
+                $objDisk = Mount-DiskImage -ImagePath $strSource -PassThru -ErrorAction Stop
+                $State['MountedIso'] = $strSource
+                $strLetter = ($objDisk | Get-Volume).DriveLetter
+                $strSource = ('{0}:\' -f $strLetter)
+                Write-RepairLog -Message ('Mounted {0} as {1}' -f $State['MountedIso'], $strSource)
+            }
+            if (Test-Path -LiteralPath $strSource -PathType Container) {
+                foreach ($strName in @('sources\install.wim', 'sources\install.esd')) {
+                    $strCandidate = Join-Path -Path $strSource -ChildPath $strName
+                    if (Test-Path -LiteralPath $strCandidate -PathType Leaf) {
+                        $strSource = $strCandidate
+                        break
+                    }
+                }
+            }
+            if ($strSource -match '\.(wim|esd)$') {
+                $strKind = $Matches[1].ToUpperInvariant()
+                $intIndex = $SourceIndex
+                $strEdition = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'EditionID').EditionID
+                $intBuild = [Environment]::OSVersion.Version.Build
+                $arrImage = @(Get-WindowsImage -ImagePath $strSource -ErrorAction Stop)
+                if ($intIndex -eq 0) {
+                    foreach ($objImage in $arrImage) {
+                        $objDetail = Get-WindowsImage -ImagePath $strSource -Index $objImage.ImageIndex -ErrorAction Stop
+                        if ($objDetail.EditionId -eq $strEdition) {
+                            $intIndex = $objImage.ImageIndex
+                            if ($objDetail.Version -notmatch ('^\d+\.\d+\.{0}\.' -f $intBuild)) {
+                                $objOut.Warning = ('The image build {0} is not the build of this Windows ({1}). DISM can return 0x800f081f.' -f $objDetail.Version, $intBuild)
+                                Write-RepairLog -Level 'Warning' -Message $objOut.Warning
+                            }
+                            break
+                        }
+                    }
+                }
+                if (($SourceIndex -ne 0) -and ($intIndex -ne 0)) {
+                    # An index that the person gave: the build is still checked.
+                    $objChosen = Get-WindowsImage -ImagePath $strSource -Index $intIndex -ErrorAction Stop
+                    if ($objChosen.Version -notmatch ('^\d+\.\d+\.{0}\.' -f $intBuild)) {
+                        $objOut.Warning = ('The image build {0} is not the build of this Windows ({1}). DISM can return 0x800f081f.' -f $objChosen.Version, $intBuild)
+                        Write-RepairLog -Level 'Warning' -Message $objOut.Warning
+                    }
+                }
+                if ($intIndex -eq 0) {
+                    $objOut.Message = ('No image in {0} has the edition {1}. Use -SourceIndex.' -f $strSource, $strEdition)
+                    return $objOut
+                }
+                $strSource = ('{0}:{1}:{2}' -f $strKind, $strSource, $intIndex)
+            }
+            $objOut.Ok = $true
+            $objOut.DismSource = $strSource
+            return $objOut
+        }
+
         Write-RepairLog -Message ('Start: component store repair on {0}, source "{1}", limit access {2}, scan only {3}, WhatIf {4}.' -f $env:COMPUTERNAME, $Settings.Source, $Settings.LimitAccess, $Settings.ScanOnly, $Settings.WhatIf)
         $objResult = [pscustomobject][ordered]@{
             ComputerName = $env:COMPUTERNAME
@@ -453,6 +521,27 @@ end {
             if ($strCheck -notmatch 'No component store corruption detected') {
                 $objResult.ExitCode = 1
             }
+            # The dry run reads the source and changes nothing. An ISO is mounted for the read and dismounted at once.
+            $strWarning = ''
+            if (-not [string]::IsNullOrEmpty($Settings.Source)) {
+                $hashDry = @{ MountedIso = '' }
+                try {
+                    $objDry = Resolve-RepairSource -Source $Settings.Source -SourceIndex ([int]$Settings.SourceIndex) -State $hashDry
+                    if (-not $objDry.Ok) {
+                        $objResult.Status = 'NotRun'
+                        $objResult.ExitCode = 3
+                        $objResult.Message = $objDry.Message
+                        Write-RepairLog -Level 'Error' -Message $objResult.Message
+                        return $objResult
+                    }
+                    $strWarning = $objDry.Warning
+                } finally {
+                    if (-not [string]::IsNullOrEmpty($hashDry['MountedIso'])) {
+                        Dismount-DiskImage -ImagePath $hashDry['MountedIso'] -ErrorAction SilentlyContinue | Out-Null
+                        Write-RepairLog -Message ('Dismounted {0}' -f $hashDry['MountedIso'])
+                    }
+                }
+            }
             if ($objResult.ExitCode -eq 0) {
                 $objResult.Message = ('CheckHealth: {0}' -f $strCheck)
             } else {
@@ -464,6 +553,9 @@ end {
                     $objResult.Message += ', then sfc /scannow'
                 }
                 $objResult.Message += ('. CheckHealth: {0}' -f $strCheck)
+            }
+            if (-not [string]::IsNullOrEmpty($strWarning)) {
+                $objResult.Message += (' Warning: {0}' -f $strWarning)
             }
             Write-RepairLog -Message $objResult.Message
             return $objResult
@@ -490,64 +582,23 @@ end {
             return $objResult
         }
 
-        $strMountedIso = ''
+        $hashRepairState = @{ MountedIso = '' }
+        $strSourceWarning = ''
         try {
             $listArg = New-Object -TypeName 'System.Collections.Generic.List[string]'
             $listArg.AddRange([string[]]@('/Online', '/Cleanup-Image', '/RestoreHealth', '/English'))
             if (-not [string]::IsNullOrEmpty($Settings.Source)) {
-                $strSource = $Settings.Source
-                if (-not (Test-Path -LiteralPath $strSource)) {
+                $objSource = Resolve-RepairSource -Source $Settings.Source -SourceIndex ([int]$Settings.SourceIndex) -State $hashRepairState
+                if (-not $objSource.Ok) {
                     $objResult.Status = 'NotRun'
                     $objResult.ExitCode = 3
-                    $objResult.Message = ('The source {0} was not found on {1}.' -f $strSource, $env:COMPUTERNAME)
+                    $objResult.Message = $objSource.Message
                     Write-RepairLog -Level 'Error' -Message $objResult.Message
                     return $objResult
                 }
-                if ($strSource -match '\.iso$') {
-                    $objDisk = Mount-DiskImage -ImagePath $strSource -PassThru -ErrorAction Stop
-                    $strMountedIso = $strSource
-                    $strLetter = ($objDisk | Get-Volume).DriveLetter
-                    $strSource = ('{0}:\' -f $strLetter)
-                    Write-RepairLog -Message ('Mounted {0} as {1}' -f $strMountedIso, $strSource)
-                }
-                if (Test-Path -LiteralPath $strSource -PathType Container) {
-                    foreach ($strName in @('sources\install.wim', 'sources\install.esd')) {
-                        $strCandidate = Join-Path -Path $strSource -ChildPath $strName
-                        if (Test-Path -LiteralPath $strCandidate -PathType Leaf) {
-                            $strSource = $strCandidate
-                            break
-                        }
-                    }
-                }
-                if ($strSource -match '\.(wim|esd)$') {
-                    $strKind = $Matches[1].ToUpperInvariant()
-                    $intIndex = [int]$Settings.SourceIndex
-                    $strEdition = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'EditionID').EditionID
-                    $intBuild = [Environment]::OSVersion.Version.Build
-                    $arrImage = @(Get-WindowsImage -ImagePath $strSource -ErrorAction Stop)
-                    if ($intIndex -eq 0) {
-                        foreach ($objImage in $arrImage) {
-                            $objDetail = Get-WindowsImage -ImagePath $strSource -Index $objImage.ImageIndex -ErrorAction Stop
-                            if ($objDetail.EditionId -eq $strEdition) {
-                                $intIndex = $objImage.ImageIndex
-                                if ($objDetail.Version -notmatch ('^\d+\.\d+\.{0}\.' -f $intBuild)) {
-                                    Write-RepairLog -Level 'Warning' -Message ('The image build {0} is not the build of this Windows ({1}). DISM can return 0x800f081f.' -f $objDetail.Version, $intBuild)
-                                }
-                                break
-                            }
-                        }
-                    }
-                    if ($intIndex -eq 0) {
-                        $objResult.Status = 'NotRun'
-                        $objResult.ExitCode = 3
-                        $objResult.Message = ('No image in {0} has the edition {1}. Use -SourceIndex.' -f $strSource, $strEdition)
-                        Write-RepairLog -Level 'Error' -Message $objResult.Message
-                        return $objResult
-                    }
-                    $strSource = ('{0}:{1}:{2}' -f $strKind, $strSource, $intIndex)
-                }
-                $objResult.DismSource = $strSource
-                $listArg.Add(('/Source:{0}' -f $strSource))
+                $strSourceWarning = $objSource.Warning
+                $objResult.DismSource = $objSource.DismSource
+                $listArg.Add(('/Source:{0}' -f $objSource.DismSource))
             }
             if ($Settings.LimitAccess) {
                 $listArg.Add('/LimitAccess')
@@ -555,9 +606,9 @@ end {
             Write-RepairLog -Message ('Running dism.exe {0}' -f ($listArg -join ' '))
             $objDismRun = Invoke-RepairNative -FilePath $strDism -ArgumentList $listArg.ToArray()
         } finally {
-            if (-not [string]::IsNullOrEmpty($strMountedIso)) {
-                Dismount-DiskImage -ImagePath $strMountedIso -ErrorAction SilentlyContinue | Out-Null
-                Write-RepairLog -Message ('Dismounted {0}' -f $strMountedIso)
+            if (-not [string]::IsNullOrEmpty($hashRepairState['MountedIso'])) {
+                Dismount-DiskImage -ImagePath $hashRepairState['MountedIso'] -ErrorAction SilentlyContinue | Out-Null
+                Write-RepairLog -Message ('Dismounted {0}' -f $hashRepairState['MountedIso'])
             }
         }
         $objResult.DismExitCode = $objDismRun.ExitCode
@@ -572,6 +623,9 @@ end {
                 $objResult.Message += ' No repair source was found (0x800F0915), for example on a WSUS client. Use -Source with an image of the same build.'
             } elseif ($objDismRun.ExitCode -eq -2146498529) {
                 $objResult.Message += ' The source files were not found (0x800F081F). Use -Source with an image of the same build.'
+            }
+            if (-not [string]::IsNullOrEmpty($strSourceWarning)) {
+                $objResult.Message += (' Warning: {0}' -f $strSourceWarning)
             }
             Write-RepairLog -Level 'Error' -Message $objResult.Message
             return $objResult
@@ -610,6 +664,9 @@ end {
 
         $objResult.Status = 'Healthy'
         $objResult.Message = ('DISM /RestoreHealth worked. SFC: {0}.' -f $objResult.SfcResult)
+        if (-not [string]::IsNullOrEmpty($strSourceWarning)) {
+            $objResult.Message += (' Warning: {0}' -f $strSourceWarning)
+        }
         if ($objResult.RebootRequired) {
             $objResult.Status = 'RepairedRebootRequired'
             $objResult.ExitCode = 3010

@@ -50,7 +50,7 @@ BeforeAll {
                         Wait-Layout $dsW
                         $dsC = $dsW.FindName($dsView.Container)
                         $dsInline = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) { if ($dsEl -is [System.Windows.Controls.Button] -and $dsEl.Name -and $dsEl.Style -and (Test-VisibleInTree $dsEl)) { [pscustomobject]@{ Name = $dsEl.Name; Height = $dsEl.ActualHeight } } })
-                        $dsBoxes = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) { if ($dsEl -is [System.Windows.Controls.TextBox] -and $dsEl.Name -in 'txtList', 'txtGroup', 'txtOu', 'txtServer', 'txtFilter', 'txtThrottle' -and (Test-VisibleInTree $dsEl)) { [pscustomobject]@{ Name = $dsEl.Name; Height = $dsEl.ActualHeight } } })
+                        $dsBoxes = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) { if ($dsEl -is [System.Windows.Controls.TextBox] -and $dsEl.Name -in 'txtList', 'txtGroup', 'txtOu', 'txtServer', 'txtFilter', 'txtThrottle', 'txtComponentSource' -and (Test-VisibleInTree $dsEl)) { [pscustomobject]@{ Name = $dsEl.Name; Height = $dsEl.ActualHeight } } })
                         $dsMaxBottom = 0.0; $dsMaxRight = 0.0
                         $dsGrids = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) {
                                 if ($dsEl -is [System.Windows.Controls.DataGrid] -and (Test-VisibleInTree $dsEl)) {

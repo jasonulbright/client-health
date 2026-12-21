@@ -172,6 +172,10 @@ $btnChecksAll    = $window.FindName('btnChecksAll')
 $btnChecksNone   = $window.FindName('btnChecksNone')
 $btnChecksReload = $window.FindName('btnChecksReload')
 $txtThrottle     = $window.FindName('txtThrottle')
+$txtComponentSource = $window.FindName('txtComponentSource')
+$btnSourceFile   = $window.FindName('btnSourceFile')
+$btnSourceFolder = $window.FindName('btnSourceFolder')
+$chkSourceCopy   = $window.FindName('chkSourceCopy')
 $lstChecks       = $window.FindName('lstChecks')
 
 $barProgress      = $window.FindName('barProgress')
@@ -573,6 +577,18 @@ function Get-RepairSummary {
     return [pscustomobject]@{ Succeeded = ($arrBad.Count -eq 0); Summary = $strSummary; Steps = $arrStep; Detail = $arrDetail; Count = $arrRow.Count; Failed = $arrBad.Count }
 }
 
+# The warnings about the repair source in the rows of a repair or a dry run: the Component Store check writes 'Warning: ...' at the end of its
+# message when the image is of another build. Each text appears once.
+function Get-SourceWarningText {
+    param([AllowNull()][object[]]$Row)
+    $listWarning = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    foreach ($objRow in @($Row | Where-Object { $null -ne $_ })) {
+        $m = [regex]::Match([string]$objRow.Finding, 'Warning: (?<text>.+)$')
+        if ($m.Success -and -not $listWarning.Contains($m.Groups['text'].Value)) { $listWarning.Add($m.Groups['text'].Value) }
+    }
+    return $listWarning.ToArray()
+}
+
 # True when the script runs as the process of its own: started with -File, as the suite launcher does.
 function Test-ScriptOwnsProcess {
     param([AllowEmptyString()][string]$ScriptPath, [AllowNull()][string[]]$CommandLineArgs)
@@ -805,6 +821,10 @@ function Update-ControlState {
     $btnChecksNone.IsEnabled   = $idle
     $btnChecksReload.IsEnabled = $idle
     $txtThrottle.IsEnabled     = $idle
+    $txtComponentSource.IsEnabled = $idle
+    $btnSourceFile.IsEnabled   = $idle
+    $btnSourceFolder.IsEnabled = $idle
+    $chkSourceCopy.IsEnabled   = $idle
     $lstChecks.IsEnabled       = $idle
     $toggleActions.IsEnabled   = $idle
 }
@@ -930,7 +950,55 @@ $script:WorkScript = {
             $arrCheck = @($arrAllCheck | Where-Object { $A.CheckId -contains $_.Id })
             foreach ($objRow in @(Invoke-ClientHealthScan -ComputerName $arrTarget -Check $arrCheck @hashRun)) { $listOut.Add($objRow) }
         } else {
-            $arrRepair = @(Invoke-ClientHealthRepair -Result $A.Rows -Check $arrAllCheck @hashRun -WhatIf:$A.WhatIf -Confirm:$false)
+            $arrRepair = @()
+            $hashSource = $A.Source
+            $arrStoreRow = @($A.Rows | Where-Object { $_.CheckId -eq 'ComponentStore' })
+            $arrOtherRow = @($A.Rows | Where-Object { $_.CheckId -ne 'ComponentStore' })
+            if ($hashSource -and $hashSource.Source -and $arrStoreRow.Count -gt 0) {
+                # The source belongs to the Component Store check only. A source on this computer goes to each target first. A dry run
+                # copies nothing, because a dry run changes nothing.
+                $hashGroup = @{}
+                $arrCopied = @()
+                try {
+                    if ($hashSource.Copy -and -not $A.WhatIf) {
+                        $arrTargetName = @($arrStoreRow | Where-Object { -not $_.Local } | ForEach-Object { $_.ComputerName } | Select-Object -Unique)
+                        $hashCopy = Copy-ClientHealthSource -Source $hashSource.Source -ComputerName $arrTargetName -Credential $A.Credential -FolderName $hashSource.FolderName -State $State
+                        $arrCopied = @($hashCopy.Copied)
+                        foreach ($objRow in $arrStoreRow) {
+                            $strKey = ([string]$objRow.ComputerName).ToLowerInvariant()
+                            $strPath = $hashSource.Source
+                            if (-not $objRow.Local) { $strPath = [string]$hashCopy.Path[$strKey] }
+                            if (-not $strPath) {
+                                $strWhy = [string]$hashCopy.Failed[$strKey]
+                                if (-not $strWhy) { $strWhy = 'No copy was made.' }
+                                $objCheck = $arrAllCheck | Where-Object { $_.Id -eq 'ComponentStore' } | Select-Object -First 1
+                                $arrRepair += @(New-ClientHealthResult -ComputerName $objRow.ComputerName -Check $objCheck -Mode 'Repair' -Status 'NotRun' -ExitCode 3 -Finding 'The source was not copied to this computer. The log file has the reason.' -Reason $strWhy -Local $objRow.Local)
+                                continue
+                            }
+                            if (-not $hashGroup.ContainsKey($strPath)) { $hashGroup[$strPath] = New-Object -TypeName 'System.Collections.Generic.List[object]' }
+                            $hashGroup[$strPath].Add($objRow)
+                        }
+                    } else {
+                        $strPath = $hashSource.Source
+                        if ($A.WhatIf -and $hashSource.Copy) { $strPath = '' }
+                        $hashGroup[$strPath] = New-Object -TypeName 'System.Collections.Generic.List[object]'
+                        foreach ($objRow in $arrStoreRow) { $hashGroup[$strPath].Add($objRow) }
+                    }
+                    foreach ($strPath in @($hashGroup.Keys)) {
+                        $hashStoreRun = @{} + $hashRun
+                        if ($strPath) { $hashStoreRun['CheckParameter'] = @{ ComponentStore = @{ Source = $strPath } } }
+                        $arrRepair += @(Invoke-ClientHealthRepair -Result @($hashGroup[$strPath]) -Check $arrAllCheck @hashStoreRun -WhatIf:$A.WhatIf -Confirm:$false)
+                    }
+                } finally {
+                    if ($arrCopied.Count -gt 0) {
+                        $hashLeft = Remove-ClientHealthSource -ComputerName $arrCopied -Credential $A.Credential -State $State
+                        if ($hashLeft.Count -gt 0) { $State['SourceLeft'] = @($hashLeft.Keys) }
+                    }
+                }
+                if ($arrOtherRow.Count -gt 0) { $arrRepair += @(Invoke-ClientHealthRepair -Result $arrOtherRow -Check $arrAllCheck @hashRun -WhatIf:$A.WhatIf -Confirm:$false) }
+            } else {
+                $arrRepair = @(Invoke-ClientHealthRepair -Result $A.Rows -Check $arrAllCheck @hashRun -WhatIf:$A.WhatIf -Confirm:$false)
+            }
             foreach ($objRow in $arrRepair) { $listOut.Add($objRow) }
             if ((-not $A.WhatIf) -and $arrRepair.Count -gt 0 -and -not [bool]$State['Cancel']) {
                 # The check after the repair replaces the rows of the repaired checks on the computers that are not this one.
@@ -1057,6 +1125,24 @@ function Invoke-Repair {
         $strFix = $(if ($null -ne $objCheck) { [string]$objCheck.RepairDescription } else { '' })
         $listLine.Add(('{0} on {1}: {2}' -f $objGroup.Name, (Get-ClientHealthCountText -Count $objGroup.Count -Noun 'computer'), $strFix))
     }
+    # The repair source of the Component Store check (the box in the Checks group). It matters only when a ticked computer has that finding.
+    $hashSource = $null
+    if (@($arrRow | Where-Object { $_.CheckId -eq 'ComponentStore' }).Count -gt 0) {
+        $source = Get-ClientHealthSourceSetting -Path ([string]$txtComponentSource.Text) -CopyFromThisComputer ([bool]$chkSourceCopy.IsChecked)
+        if (-not $source.IsValid) {
+            Add-LogLine ('Repair: {0}' -f $source.Message)
+            Set-StatusText $source.Message
+            [void](Show-ThemedMessage -Owner $window -Title 'Component Store Repair Source' -Message $source.Message -Icon Warn)
+            return
+        }
+        if ($source.Source) {
+            $hashSource = @{ Source = $source.Source; Copy = [bool]$source.Copy; FolderName = ('ClientHealthSource-{0}' -f [System.Guid]::NewGuid().ToString('N').Substring(0, 8)) }
+            if ($source.Copy -and $DryRun) { $strSourceLine = ('Component Store source: {0}. A dry run does not copy it.' -f $source.Source) }
+            elseif ($source.Copy) { $strSourceLine = ('Component Store source: {0}. The tool copies it to each target first and removes the copy after the run.' -f $source.Source) }
+            else { $strSourceLine = ('Component Store source: {0}, on each target.' -f $source.Source) }
+            $listLine.Add($strSourceLine)
+        }
+    }
     $boolDry = [bool]$DryRun
     if (-not $boolDry) {
         $strChoice = Show-ActionConfirmDialog -Title 'Confirm Action' -Message ('Repair every finding on the ticked computers. The repair scripts change the computers.{0}{0}{1}' -f [Environment]::NewLine, ($listLine -join [Environment]::NewLine)) -Computer $arrComputer
@@ -1073,7 +1159,7 @@ function Invoke-Repair {
     $script:WorkKind = 'Repair'
     $objCredential = $(if ([bool]$chkAltCred.IsChecked) { $script:Credential } else { $null })
     Start-BackgroundWork -Title $(if ($boolDry) { 'Dry Run' } else { 'Repairing' }) -Step 'Starting.' -Work $script:WorkScript `
-        -Arguments @{ Kind = 'Repair'; Site = (Get-ChSiteArgument); Rows = $arrRow; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
+        -Arguments @{ Kind = 'Repair'; Site = (Get-ChSiteArgument); Rows = $arrRow; Source = $hashSource; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
         -OnDone {
             param($State)
             $run = $script:ActionRun
@@ -1092,10 +1178,15 @@ function Invoke-Repair {
                 return
             }
             $sum = Get-RepairSummary -Row @($State.Result) -DryRun $run.DryRun
+            $arrWarning = @(Get-SourceWarningText -Row @($State.Result))
+            if ($State.SourceLeft) { Add-LogLine ('The copy of the source stays on {0}. Remove the folder ClientHealthSource-* below the Windows folder.' -f (@($State.SourceLeft) -join ', ')) }
+            foreach ($strWarning in $arrWarning) { Add-LogLine ('Warning: {0}' -f $strWarning) }
             $recEnd = New-ActionRecord -Action 'Repair' -Computer $run.ComputerName -DryRun $run.DryRun -Outcome $(if ($sum.Succeeded) { 'OK' } else { 'FAILED' }) -ActionId $run.ActionId -Summary $sum.Summary -Step $sum.Steps -Detail $sum.Detail
             Write-ActionResult -Record $recEnd
             $strTitle = $(if ($run.DryRun) { 'Dry Run Result' } else { 'Repair Result' })
-            Show-ActionResultNotice -Title $strTitle -Message ('{0} Action ID {1}.' -f $sum.Summary, $run.ActionId) -Icon $(if ($sum.Succeeded) { 'Info' } else { 'Error' })
+            $strNotice = ('{0} Action ID {1}.' -f $sum.Summary, $run.ActionId)
+            if ($arrWarning.Count -gt 0) { $strNotice = ('{0} Warning: {1}' -f $strNotice, ($arrWarning -join ' ')) }
+            Show-ActionResultNotice -Title $strTitle -Message $strNotice -Icon $(if ($sum.Succeeded -and $arrWarning.Count -eq 0) { 'Info' } else { 'Error' })
         }
 }
 $btnRepair.Add_Click({ Invoke-Repair })
@@ -1147,6 +1238,19 @@ $btnBrowse.Add_Click({
     $dlgOpen = New-Object -TypeName 'Microsoft.Win32.OpenFileDialog'
     $dlgOpen.Filter = 'Computer Lists (*.txt;*.csv)|*.txt;*.csv|All Files (*.*)|*.*'
     if ($dlgOpen.ShowDialog($window)) { $rbList.IsChecked = $true; $txtList.Text = $dlgOpen.FileName }
+})
+$btnSourceFile.Add_Click({
+    $dlgOpen = New-Object -TypeName 'Microsoft.Win32.OpenFileDialog'
+    $dlgOpen.Filter = 'Windows Images (*.iso;*.wim;*.esd)|*.iso;*.wim;*.esd|All Files (*.*)|*.*'
+    if ($dlgOpen.ShowDialog($window)) { $txtComponentSource.Text = $dlgOpen.FileName; $chkSourceCopy.IsChecked = $true }
+})
+$btnSourceFolder.Add_Click({
+    $dlgFolder = New-Object -TypeName 'System.Windows.Forms.FolderBrowserDialog'
+    try {
+        $dlgFolder.Description = 'Choose the folder with the repair source, for example an extracted ISO.'
+        if ($dlgFolder.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $txtComponentSource.Text = $dlgFolder.SelectedPath; $chkSourceCopy.IsChecked = $true }
+    }
+    finally { $dlgFolder.Dispose() }
 })
 $txtFilter.Add_TextChanged({ Update-Filter })
 $chkOnlyFindings.Add_Click({ Update-Filter })

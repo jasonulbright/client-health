@@ -463,6 +463,22 @@
                                          AutomationProperties.Name="Computers at the Same Time"
                                          ToolTip="How many computers the scan and the repair handle at the same time. A number from 1 to 256."/>
                             </DockPanel>
+
+                            <!-- The repair source of the Component Store check. The box is an extra below the POC controls of this group. -->
+                            <TextBlock Text="Component Store Repair Source" FontSize="12" Margin="0,8,0,2"/>
+                            <TextBox x:Name="txtComponentSource" Height="26" FontSize="12" Padding="6,4,6,4"
+                                     Controls:TextBoxHelper.Watermark="ISO, WIM or ESD file, or folder"
+                                     AutomationProperties.Name="Component Store Repair Source"
+                                     ToolTip="The path of an ISO, WIM or ESD file, or a folder, as the target sees it. Empty: DISM uses Windows Update."/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button x:Name="btnSourceFile" Content="Browse File" Style="{StaticResource MediumButtonStyle}"
+                                        ToolTip="Choose an ISO, WIM or ESD file on this computer. The app copies it to each target before the repair."/>
+                                <Button x:Name="btnSourceFolder" Content="Browse Folder" Style="{StaticResource MediumButtonStyle}" Margin="0"
+                                        ToolTip="Choose a folder on this computer, for example an extracted ISO. The app copies it to each target before the repair."/>
+                            </StackPanel>
+                            <CheckBox x:Name="chkSourceCopy" Content="Copy From This Computer First" FontSize="12" Margin="0,6,0,0"
+                                      AutomationProperties.Name="Copy the Source From This Computer First"
+                                      ToolTip="Tick it when the path is on this computer. The app copies the source to each target and removes the copy after the run."/>
                         </StackPanel>
                     </GroupBox>
                 </StackPanel>
