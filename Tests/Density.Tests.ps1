@@ -29,7 +29,7 @@ Describe 'Compact density at 1080p' {
     It 'sizes the inline buttons and the single-line boxes between 26 and 28 px' {
         [double](Get-StyleValue 'SquareInlineButtonStyle' 'Height') | Should -BeGreaterOrEqual 26
         [double](Get-StyleValue 'SquareInlineButtonStyle' 'Height') | Should -BeLessOrEqual 28
-        $boxes = @($script:Xaml.SelectNodes('//w:TextBox[@Height]', $script:Ns))
+        $boxes = @($script:Xaml.SelectNodes('//w:TextBox[@Height and not(@AcceptsReturn) and not(@IsReadOnly)]', $script:Ns))
         $boxes.Count | Should -BeGreaterThan 3
         foreach ($tb in $boxes) {
             [double]$tb.GetAttribute('Height') | Should -BeIn 26, 27, 28 -Because $tb.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')

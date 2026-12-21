@@ -7,7 +7,7 @@ $script:AppConfig = @{
     Title         = 'Client Health'
     Shell         = 'start-clienthealth.ps1'
     Xaml          = 'MainWindow.xaml'
-    OptionsButton = 'btnOptions'
+    OptionsButton = ''
     LogLabel      = 'lblLogOutput'
     Views         = @(
         @{ Name = 'Computers'; Container = 'mainSurface'; Button = '' }

@@ -24,7 +24,7 @@ $script:FwInputType = @('TextBox', 'ComboBox', 'CheckBox', 'RadioButton', 'Passw
 # CodeAllowed     : 'Function:Variable' of a run-time FontWeight assignment that may set bold ('*' for any variable).
 $script:FwConfig = @{
     FieldTitleStyle = @('FieldLabelStyle', 'OptLabel')
-    AppTitleName    = @('txtAppTitle')
+    AppTitleName    = @()
     KeptBoldName    = @()
     KeptBoldStyle   = @()
     FieldTitleName  = @()

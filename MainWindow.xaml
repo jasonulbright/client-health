@@ -131,6 +131,16 @@
                 <Setter Property="FontSize" Value="12"/>
             </Style>
 
+            <!-- Narrow and medium buttons of the left panel and the action row. The width is in the style, not in the button. -->
+            <Style x:Key="NarrowButtonStyle" TargetType="Button" BasedOn="{StaticResource SquareInlineButtonStyle}">
+                <Setter Property="MinWidth" Value="60"/>
+                <Setter Property="Padding" Value="8,0,8,0"/>
+            </Style>
+
+            <Style x:Key="MediumButtonStyle" TargetType="Button" BasedOn="{StaticResource SquareInlineButtonStyle}">
+                <Setter Property="MinWidth" Value="90"/>
+            </Style>
+
             <Style x:Key="LogButtonStyle" TargetType="Button" BasedOn="{StaticResource SquareInlineButtonStyle}">
                 <Setter Property="Height" Value="24"/>
                 <Setter Property="Margin" Value="0"/>
@@ -241,11 +251,22 @@
 
             <!-- The group boxes, radio buttons and the check list of the POC layout, drawn with the MahApps styles. A group box
                  header keeps the case of its text (Title Case). -->
-            <Style TargetType="GroupBox" BasedOn="{StaticResource MahApps.Styles.GroupBox}">
+            <Style TargetType="GroupBox">
                 <Setter Property="Margin" Value="0,0,0,8"/>
                 <Setter Property="Padding" Value="6"/>
                 <Setter Property="FontSize" Value="12"/>
-                <Setter Property="Controls:ControlsHelper.ContentCharacterCasing" Value="Normal"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GroupBox">
+                            <DockPanel>
+                                <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" Margin="0,0,0,4" RecognizesAccessKey="False"/>
+                                <Border BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter/>
+                                </Border>
+                            </DockPanel>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
 
             <Style TargetType="RadioButton" BasedOn="{StaticResource MahApps.Styles.RadioButton}">
@@ -258,18 +279,57 @@
                 <Setter Property="BorderThickness" Value="1"/>
             </Style>
 
-            <!-- A check in the list is one row of 28 px. The row shows no selection color: the check box inside is the control. -->
-            <Style x:Key="CheckListItemStyle" TargetType="ListBoxItem">
+            <!-- A check in the list is one row of 28 px. A selected row shows white text on the theme highlight, as every list does. -->
+            <Style x:Key="CheckListItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource MahApps.Styles.ListBoxItem}">
                 <Setter Property="MinHeight" Value="28"/>
                 <Setter Property="Padding" Value="6,0,6,0"/>
-                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Style.Triggers>
+                    <Trigger Property="IsSelected" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource MahApps.Brushes.Highlight}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource MahApps.Brushes.IdealForeground}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <!-- The log drawer: a plain header (the text of the theme on the window color) with an arrow, and the body below it. -->
+            <Style x:Key="LogExpanderStyle" TargetType="Expander">
                 <Setter Property="Template">
                     <Setter.Value>
-                        <ControlTemplate TargetType="ListBoxItem">
-                            <Border Background="Transparent" Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
-                                <ContentPresenter VerticalAlignment="Center"/>
-                            </Border>
+                        <ControlTemplate TargetType="Expander">
+                            <DockPanel>
+                                <ToggleButton x:Name="Head" DockPanel.Dock="Top" Focusable="True" Cursor="Hand"
+                                              AutomationProperties.Name="Log Output"
+                                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="{DynamicResource MahApps.Brushes.ThemeBackground}" Padding="0,4,0,4">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path x:Name="Arrow" Data="M 0 0 L 4 4 L 0 8 Z" Fill="{DynamicResource MahApps.Brushes.Text}"
+                                                          Margin="0,0,6,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                                                    <ContentPresenter Content="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"
+                                                                      VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Arrow" Property="RenderTransform">
+                                                        <Setter.Value>
+                                                            <RotateTransform Angle="90"/>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <ContentPresenter x:Name="Body" Visibility="Collapsed"/>
+                            </DockPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsExpanded" Value="True">
+                                    <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
@@ -299,7 +359,7 @@
             <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
                 <Separator Margin="0,0,0,8"/>
                 <DockPanel LastChildFill="False">
-                    <Button x:Name="btnOptions" DockPanel.Dock="Left" Content="Options" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="90" Margin="0"
+                    <Button x:Name="btnOptions" DockPanel.Dock="Left" Content="Options" Style="{StaticResource MediumButtonStyle}" Margin="0"
                             ToolTip="Set the site code and the SMS Provider."/>
                     <TextBlock x:Name="txtVersion" DockPanel.Dock="Right" Text="" FontSize="10" VerticalAlignment="Center"
                                Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
@@ -330,7 +390,7 @@
                                          AutomationProperties.Name="List File"
                                          ToolTip="Scan the computers that a TXT or CSV file lists."/>
                             <DockPanel Margin="18,2,0,4">
-                                <Button x:Name="btnBrowse" DockPanel.Dock="Right" Content="Browse" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="70" Margin="6,0,0,0"
+                                <Button x:Name="btnBrowse" DockPanel.Dock="Right" Content="Browse" Style="{StaticResource NarrowButtonStyle}" Margin="6,0,0,0"
                                         ToolTip="Choose a list file of computer names (TXT or CSV)."/>
                                 <TextBox x:Name="txtList" Height="26" FontSize="12" Padding="6,4,6,4"
                                          AutomationProperties.Name="List File Path"
@@ -367,7 +427,7 @@
                                       AutomationProperties.Name="Use an Alternate Credential"
                                       ToolTip="Use another account for the scan and the repair. The app keeps it in memory only."/>
                             <DockPanel Margin="0,6,0,0">
-                                <Button x:Name="btnSetCred" DockPanel.Dock="Left" Content="Set" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="70" IsEnabled="False"
+                                <Button x:Name="btnSetCred" DockPanel.Dock="Left" Content="Set" Style="{StaticResource NarrowButtonStyle}"
                                         AutomationProperties.Name="Set Credential"
                                         ToolTip="Enter the user name and the password of the other account."/>
                                 <TextBlock x:Name="txtCred" Text="Current Account" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -390,11 +450,11 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <Button x:Name="btnChecksAll" Content="All" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="60"
+                                <Button x:Name="btnChecksAll" Content="All" Style="{StaticResource NarrowButtonStyle}"
                                         ToolTip="Tick every check."/>
-                                <Button x:Name="btnChecksNone" Content="None" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="60"
+                                <Button x:Name="btnChecksNone" Content="None" Style="{StaticResource NarrowButtonStyle}"
                                         ToolTip="Clear the tick of every check."/>
-                                <Button x:Name="btnChecksReload" Content="Reload Folder" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="90" Margin="0"
+                                <Button x:Name="btnChecksReload" Content="Reload Folder" Style="{StaticResource MediumButtonStyle}" Margin="0"
                                         ToolTip="Load the check files of the Checks folder again, after you add or remove a check file."/>
                             </StackPanel>
                             <DockPanel Margin="0,8,0,0">
@@ -412,16 +472,16 @@
         <!-- Right panel: actions, filter, matrix, findings. -->
         <DockPanel>
             <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                <Button x:Name="btnScan" Content="Scan (No Change)" Style="{StaticResource PrimaryButtonStyle}" MinWidth="120" Margin="0,0,8,0"
+                <Button x:Name="btnScan" Content="Scan (No Change)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"
                         ToolTip="Run the ticked checks on the computers. A scan changes nothing."/>
-                <Button x:Name="btnRepair" Content="Repair Ticked Computers" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="150" Margin="0,0,8,0" IsEnabled="False"
+                <Button x:Name="btnRepair" Content="Repair Ticked Computers" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,8,0"
                         ToolTip="Repair the ticked computers, after a confirmation. Needs Enable Actions. With Dry Run ticked, it shows what the repair would do and changes nothing."/>
                 <CheckBox x:Name="chkDryRun" Content="Dry Run (WhatIf)" FontSize="12" VerticalAlignment="Center" Margin="0,0,16,0"
                           AutomationProperties.Name="Dry Run"
                           ToolTip="Show what the repair of the ticked computers would do. Nothing changes, and Enable Actions is not needed."/>
-                <Button x:Name="btnExport" Content="Export Report" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,8,0" IsEnabled="False"
+                <Button x:Name="btnExport" Content="Export Report" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,8,0"
                         ToolTip="Save the results as a CSV file and an HTML report."/>
-                <Button x:Name="btnCancelWork" Content="Cancel" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="90" Margin="0,0,24,0" IsEnabled="False"
+                <Button x:Name="btnCancelWork" Content="Cancel" Style="{StaticResource MediumButtonStyle}" Margin="0,0,24,0"
                         ToolTip="Stop the work that runs now. The run stops before the next check."/>
                 <TextBlock Text="Enable Actions" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <Controls:ToggleSwitch x:Name="toggleActions" IsOn="False" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center"
@@ -446,8 +506,7 @@
             </DockPanel>
 
             <!-- The log of the released app. It is a drawer at the bottom of the right panel. It is closed at the start. -->
-            <Expander x:Name="expLog" DockPanel.Dock="Bottom" Margin="0,6,0,0" IsExpanded="False"
-                      Controls:ControlsHelper.ContentCharacterCasing="Normal"
+            <Expander x:Name="expLog" Style="{StaticResource LogExpanderStyle}" DockPanel.Dock="Bottom" Margin="0,6,0,0" IsExpanded="False"
                       ToolTip="Open the messages that the app writes while it works.">
                 <Expander.Header>
                     <TextBlock x:Name="lblLogOutput" Text="Log Output" FontSize="11" FontWeight="SemiBold"/>

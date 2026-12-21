@@ -219,14 +219,14 @@ Describe 'Blue backgrounds have white text (a)' {
         @(Get-SelectedStateViolation -Text $strPage -Source 's' -Context $strContext).Count | Should -Be 0
     }
 
-    It 'has no sidebar button in the window, and lists the Options button in the theme call of the shell' {
+    It 'has no sidebar button in the window, and the Options button is a neutral button that the sidebar theme does not touch' {
         $objAst = Get-ScriptAst -Path $script:strShellPath
         [xml]$xml = $script:objMainDoc.Text
         @($xml.SelectNodes("//*[local-name()='Button'][contains(@Style,'ViewButtonStyle') or contains(@Style,'OptionsButtonStyle')]")).Count | Should -Be 0
         $objInit = @(Get-AstCommand -Ast $objAst -Name 'Initialize-SuiteTheme')
         $objInit.Count | Should -Be 1
         (Get-CommandParameterValue -Command $objInit[0] -Name 'ViewButtons') | Should -Be '@()'
-        (Get-CommandParameterValue -Command $objInit[0] -Name 'OptionsButton') | Should -Be '$btnOptions'
+        (Get-CommandParameterValue -Command $objInit[0] -Name 'OptionsButton') | Should -BeNullOrEmpty
         @(Get-AstCommand -Ast $objAst -Name 'Update-SidebarButtonTheme').Count | Should -BeGreaterOrEqual 2
     }
 }

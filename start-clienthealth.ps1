@@ -251,7 +251,6 @@ Initialize-SuiteTheme -Window $window `
     -IsDarkGetter { [bool]$global:Prefs['DarkMode'] } `
     -ActiveViewGetter { $script:ActiveView } `
     -ViewButtons @() `
-    -OptionsButton $btnOptions `
     -LogLabel $lblLogOutput `
     -Brushes $suiteBrushes
 
