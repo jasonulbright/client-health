@@ -641,16 +641,18 @@ function Initialize-CheckList {
     # Reads the Checks folder. A check that was ticked or cleared before keeps its state.
     param([hashtable]$Keep = @{})
     $script:CheckListLoading = $true
-    $script:AllCheck = @(Get-ClientHealthCheck -Id 'All')
-    $tblCheck.Rows.Clear()
-    foreach ($objCheck in $script:AllCheck) {
-        $boolSelected = [bool]$objCheck.Default
-        if ($Keep.ContainsKey([string]$objCheck.Id)) { $boolSelected = [bool]$Keep[[string]$objCheck.Id] }
-        $strDescription = Get-CheckDescriptionText -Check $objCheck
-        $strRepair = Get-CheckRepairText -Check $objCheck
-        [void]$tblCheck.Rows.Add($boolSelected, [string]$objCheck.Id, [string]$objCheck.Name, $strDescription, $strRepair, ('{0}{1}Repair: {2}' -f $strDescription, [Environment]::NewLine, $strRepair))
+    try {
+        $script:AllCheck = @(Get-ClientHealthCheck -Id 'All')
+        $tblCheck.Rows.Clear()
+        foreach ($objCheck in $script:AllCheck) {
+            $boolSelected = [bool]$objCheck.Default
+            if ($Keep.ContainsKey([string]$objCheck.Id)) { $boolSelected = [bool]$Keep[[string]$objCheck.Id] }
+            $strDescription = Get-CheckDescriptionText -Check $objCheck
+            $strRepair = Get-CheckRepairText -Check $objCheck
+            [void]$tblCheck.Rows.Add($boolSelected, [string]$objCheck.Id, [string]$objCheck.Name, $strDescription, $strRepair, ('{0}{1}Repair: {2}' -f $strDescription, [Environment]::NewLine, $strRepair))
+        }
     }
-    $script:CheckListLoading = $false
+    finally { $script:CheckListLoading = $false }
     # The matrix has one column for each ticked check (Update-Matrix is defined below, and runs only after the script has read it).
     Update-Matrix -KeepSelection
 }
@@ -718,6 +720,13 @@ function Add-ResultRow {
 
 function Update-Matrix {
     # -KeepSelection keeps the ticks of the person. Without it, every computer with a repairable finding is ticked.
+    # The flag of a bulk change is cleared also when the build stops with an error.
+    param([switch]$KeepSelection)
+    try { Update-MatrixCore -KeepSelection:$KeepSelection }
+    finally { $script:BulkTick = $false }
+}
+
+function Update-MatrixCore {
     param([switch]$KeepSelection)
     $script:BulkTick = $true
     $hashTick = @{}
@@ -777,6 +786,16 @@ function Update-Matrix {
             if (@('Pass', 'On demand') -notcontains $strText) {
                 $boolFinding = $true
                 $listSearch.Add(('{0} {1} {2}' -f $objResult.Check, $strText, $objResult.Finding))
+            }
+        }
+        # A check that ran but has no column (it is unticked now) still counts for the finding of the computer.
+        foreach ($strRunId in @($arrRun | ForEach-Object { [string]$_.Id } | Where-Object { $arrCheckId -notcontains $_ })) {
+            $objHidden = $script:Latest[('{0}|{1}' -f $strComputer, $strRunId)]
+            if ($null -eq $objHidden) { continue }
+            $strHidden = Get-CellText -Status ([string]$objHidden.Status)
+            if (@('Pass', 'On demand') -notcontains $strHidden) {
+                $boolFinding = $true
+                $listSearch.Add(('{0} {1} {2}' -f $objHidden.Check, $strHidden, $objHidden.Finding))
             }
         }
         $objNew['HasFinding'] = $boolFinding
@@ -974,12 +993,11 @@ $script:WorkScript = {
                 # The source belongs to the Component Store check only. A source on this computer goes to each target first. A dry run
                 # copies nothing, because a dry run changes nothing.
                 $hashGroup = @{}
-                $arrCopied = @()
+                $State['SourceCopied'] = [System.Collections.ArrayList]::Synchronized((New-Object -TypeName 'System.Collections.ArrayList'))
                 try {
                     if ($hashSource.Copy -and -not $A.WhatIf) {
                         $arrTargetName = @($arrStoreRow | Where-Object { -not $_.Local } | ForEach-Object { $_.ComputerName } | Select-Object -Unique)
                         $hashCopy = Copy-ClientHealthSource -Source $hashSource.Source -ComputerName $arrTargetName -Credential $A.Credential -FolderName $hashSource.FolderName -State $State
-                        $arrCopied = @($hashCopy.Copied)
                         foreach ($objRow in $arrStoreRow) {
                             $strKey = ([string]$objRow.ComputerName).ToLowerInvariant()
                             $strPath = $hashSource.Source
@@ -1006,6 +1024,7 @@ $script:WorkScript = {
                         $arrRepair += @(Invoke-ClientHealthRepair -Result @($hashGroup[$strPath]) -Check $arrAllCheck @hashStoreRun -WhatIf:$A.WhatIf -Confirm:$false)
                     }
                 } finally {
+                    $arrCopied = @($State['SourceCopied'])
                     if ($arrCopied.Count -gt 0) {
                         $hashLeft = Remove-ClientHealthSource -ComputerName $arrCopied -Credential $A.Credential -State $State
                         if ($hashLeft.Count -gt 0) { $State['SourceLeft'] = @($hashLeft.Keys) }
@@ -1129,6 +1148,11 @@ function Invoke-Repair {
     if ($DryRun) { if (-not (Test-DryRunReady -IsBusy $script:IsBusy -TickedCount $intTicked)) { return } }
     elseif (-not (Test-RepairReady -ActionsEnabled $script:ActionsEnabled -IsBusy $script:IsBusy -TickedCount $intTicked)) { return }
     [void]$gridMatrix.CommitEdit()
+    if ([bool]$chkAltCred.IsChecked -and ($null -eq $script:Credential)) {
+        Set-StatusText 'Select Set to enter the credential, or clear Use an Alternate Credential.'
+        [void](Show-ThemedMessage -Owner $window -Title 'Credential' -Message 'Use an Alternate Credential is ticked, but no credential is set. Select Set to enter it, or clear the box.' -Icon Warn)
+        return
+    }
     $arrComputer = @(Get-TickedComputer)
     $arrRow = @($arrComputer | ForEach-Object { Get-RepairRow -Computer $_ })
     if ($arrRow.Count -eq 0) {
@@ -1186,6 +1210,7 @@ function Invoke-Repair {
             Update-Filter
             Update-ControlState
             Update-StatusBarSummary
+            if ($State.SourceLeft) { Add-LogLine ('The copy of the source stays on {0}. Remove the folder ClientHealthSource-* below the Windows folder.' -f (@($State.SourceLeft) -join ', ')) }
             if ($State.ErrorMsg) {
                 Write-ErrorLog ('Repair failed: {0}' -f $State.ErrorMsg)
                 $recFail = New-ActionRecord -Action 'Repair' -Computer $run.ComputerName -DryRun $run.DryRun -Outcome 'FAILED' -ActionId $run.ActionId -Summary 'The run stopped. The log file has the reason.' -Detail @([string]$State.ErrorMsg)
@@ -1195,7 +1220,6 @@ function Invoke-Repair {
             }
             $sum = Get-RepairSummary -Row @($State.Result) -DryRun $run.DryRun
             $arrWarning = @(Get-SourceWarningText -Row @($State.Result))
-            if ($State.SourceLeft) { Add-LogLine ('The copy of the source stays on {0}. Remove the folder ClientHealthSource-* below the Windows folder.' -f (@($State.SourceLeft) -join ', ')) }
             foreach ($strWarning in $arrWarning) { Add-LogLine ('Warning: {0}' -f $strWarning) }
             $recEnd = New-ActionRecord -Action 'Repair' -Computer $run.ComputerName -DryRun $run.DryRun -Outcome $(if ($sum.Succeeded) { 'OK' } else { 'FAILED' }) -ActionId $run.ActionId -Summary $sum.Summary -Step $sum.Steps -Detail $sum.Detail
             Write-ActionResult -Record $recEnd
@@ -2063,9 +2087,14 @@ $window.Add_Closing({
     if ($script:ActionRun) {
         # The end of this script decides whether the process needs an explicit exit (see the end of this script).
         $script:ClosedWithOpenRun = $true
+        $arrCloseDetail = @()
+        if ($script:BgState -and $script:BgState['SourceCopied'] -and (@($script:BgState['SourceCopied']).Count -gt 0)) {
+            $arrCloseDetail = @(('A copy of the repair source can stay below the Windows folder on {0}, in a folder named ClientHealthSource-*.' -f (@($script:BgState['SourceCopied']) -join ', ')))
+        }
         try {
             $recClosed = New-ActionRecord -Action 'Repair' -Computer ([string]$script:ActionRun.ComputerName) -DryRun ([bool]$script:ActionRun.DryRun) -Outcome 'CLOSED' -ActionId ([string]$script:ActionRun.ActionId) `
-                -Summary 'The window closed while this run was open. The tool stopped waiting for it. The run can stop before it is complete. The result is not known.' -Step @(('The run started at {0}.' -f $script:ActionRun.StartedAt))
+                -Summary 'The window closed while this run was open. The tool stopped waiting for it. The run can stop before it is complete. The result is not known.' -Step @(('The run started at {0}.' -f $script:ActionRun.StartedAt)) `
+                -Detail $arrCloseDetail
             $null = Write-ActionLog -Path $script:ActionLogPath -Record $recClosed
             Write-Log -Message 'Window closed with one open repair. Wrote one CLOSED line to the action log.' -Quiet
         }

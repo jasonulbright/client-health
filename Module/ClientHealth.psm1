@@ -1434,6 +1434,8 @@ function Copy-ClientHealthSource {
                 Remove-Item -LiteralPath $objOld.FullName -Recurse -Force -ErrorAction SilentlyContinue
             }
             $strFolder = Join-Path -Path $objShare.Root -ChildPath $FolderName
+            # The name goes to the list of the window before the folder is made, so a close in the middle of the copy still finds it.
+            if (($null -ne $State) -and $State.ContainsKey('SourceCopied')) { [void]$State['SourceCopied'].Add($strKey) }
             [void](New-Item -Path $strFolder -ItemType Directory -ErrorAction Stop)
             $hashOut.Copied += $strKey
             $longDone = [long]0
@@ -1480,7 +1482,9 @@ function Remove-ClientHealthSource {
         try {
             Write-ClientHealthStep -State $State -Text ('Removing the copy of the source from {0}.' -f $strName)
             $objShare = Connect-ClientHealthAdminShare -ComputerName $strName -Credential $Credential -DriveName ('ChSrcRm{0}' -f $intIndex)
-            foreach ($objOld in @(Get-ChildItem -LiteralPath $objShare.Root -Force -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.PSIsContainer -and ($_.Name -like 'ClientHealthSource-*') })) {
+            # A share that cannot be read is a failure, not an empty share: the copy can still be there.
+            if (-not (Test-Path -LiteralPath $objShare.Root)) { throw ('The share {0} cannot be read.' -f $objShare.Root) }
+            foreach ($objOld in @(Get-ChildItem -LiteralPath $objShare.Root -Force -ErrorAction Stop | Where-Object -FilterScript { $_.PSIsContainer -and ($_.Name -like 'ClientHealthSource-*') })) {
                 Remove-Item -LiteralPath $objOld.FullName -Recurse -Force -ErrorAction Stop
             }
         } catch {

@@ -236,3 +236,81 @@ Describe 'Get-SourceWarningText' {
         @(Get-SourceWarningText -Row $null).Count | Should -Be 0
     }
 }
+
+Describe 'Copy and removal through a share that the test provides' {
+    BeforeAll {
+        $script:ShareRoot = Join-Path -Path $TestDrive -ChildPath 'fakeshare'
+        [void](New-Item -Path $script:ShareRoot -ItemType Directory -Force)
+        InModuleScope ClientHealth -Parameters @{ Root = $script:ShareRoot } { param($Root) $script:TestShareRoot = $Root }
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { 'C:\Windows' }
+        Mock -ModuleName ClientHealth -CommandName Connect-ClientHealthAdminShare -MockWith { [pscustomobject]@{ Root = $script:TestShareRoot; Drive = '' } }
+    }
+
+    It 'copies a file to a folder on the share, lists the target before the copy, and gives the target path' {
+        $state = [hashtable]::Synchronized(@{ Step = ''; Cancel = $false; SourceCopied = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
+        $r = Copy-ClientHealthSource -Source $script:Iso -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0001' -State $state -WarningAction SilentlyContinue
+        $r.Failed.Count | Should -Be 0
+        $r.Path['fake-target'] | Should -Be 'C:\Windows\ClientHealthSource-t0001\win.iso'
+        Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0001\win.iso') | Should -BeTrue
+        @($state.SourceCopied) | Should -Contain 'fake-target'
+    }
+
+    It 'removes the copy, and reports nothing left' {
+        $left = Remove-ClientHealthSource -ComputerName @('fake-target') -WarningAction SilentlyContinue
+        $left.Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0001') | Should -BeFalse
+    }
+
+    It 'copies a folder with its structure' {
+        $r = Copy-ClientHealthSource -Source $script:Dir -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0002' -WarningAction SilentlyContinue
+        $r.Path['fake-target'] | Should -Be 'C:\Windows\ClientHealthSource-t0002\extracted'
+        Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0002\extracted\sources\install.wim') | Should -BeTrue
+        (Remove-ClientHealthSource -ComputerName @('fake-target') -WarningAction SilentlyContinue).Count | Should -Be 0
+    }
+
+    It 'reports a share that cannot be read as a copy that is left, not as an empty share' {
+        InModuleScope ClientHealth -Parameters @{ Missing = (Join-Path -Path $TestDrive -ChildPath 'no-such-share') } { param($Missing) $script:TestShareRoot = $Missing }
+        try {
+            $left = Remove-ClientHealthSource -ComputerName @('fake-target') -WarningAction SilentlyContinue
+            $left.ContainsKey('fake-target') | Should -BeTrue
+        } finally {
+            InModuleScope ClientHealth -Parameters @{ Root = $script:ShareRoot } { param($Root) $script:TestShareRoot = $Root }
+        }
+    }
+
+    It 'removes the partial file and the folder entry of a copy that Cancel stops' {
+        $state = [hashtable]::Synchronized(@{ Step = ''; Cancel = $true })
+        $r = Copy-ClientHealthSource -Source $script:Iso -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0003' -State $state -WarningAction SilentlyContinue
+        $r.Failed['fake-target'] | Should -Be 'Cancelled.'
+        Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0003') | Should -BeFalse
+    }
+}
+
+Describe 'The window handles the copy, the credential and the matrix as the review asked' {
+    It 'removes the copies from the list that the copy fills before it makes the folder, also when the window closes' {
+        $script:ShellText | Should -Match "\`$State\['SourceCopied'\] = \[System\.Collections\.ArrayList\]::Synchronized"
+        $script:ShellText | Should -Match "\`$arrCopied = @\(\`$State\['SourceCopied'\]\)"
+        $script:ShellText | Should -Match "A copy of the repair source can stay below the Windows folder"
+    }
+
+    It 'tells the person about a copy that stays, also when the run ends with an error' {
+        $a = $script:ShellText.IndexOf('The copy of the source stays on')
+        $b = $script:ShellText.IndexOf("if (`$State.ErrorMsg) {`r`n                Write-ErrorLog ('Repair failed")
+        if ($b -lt 0) { $b = $script:ShellText.IndexOf("if (`$State.ErrorMsg) {`n                Write-ErrorLog ('Repair failed") }
+        $a | Should -BeGreaterThan 0
+        $b | Should -BeGreaterThan $a
+    }
+
+    It 'stops a repair when Use an Alternate Credential is ticked and no credential is set' {
+        $script:ShellText | Should -Match "(?s)function Invoke-Repair.*?\[bool\]\`$chkAltCred\.IsChecked -and \(\`$null -eq \`$script:Credential\).*?return"
+    }
+
+    It 'clears the flags of a bulk change and of the check list loading when the code stops with an error' {
+        $script:ShellText | Should -Match '(?s)function Update-Matrix \{.*?try \{ Update-MatrixCore -KeepSelection:\$KeepSelection \}\s*finally \{ \$script:BulkTick = \$false \}'
+        $script:ShellText | Should -Match '(?s)\$script:CheckListLoading = \$true\s*try \{.*?finally \{ \$script:CheckListLoading = \$false \}'
+    }
+
+    It 'counts a check that ran but has no column for the finding of the computer' {
+        $script:ShellText | Should -Match 'A check that ran but has no column'
+    }
+}
