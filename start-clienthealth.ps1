@@ -1149,8 +1149,8 @@ function Invoke-Repair {
     elseif (-not (Test-RepairReady -ActionsEnabled $script:ActionsEnabled -IsBusy $script:IsBusy -TickedCount $intTicked)) { return }
     [void]$gridMatrix.CommitEdit()
     if ([bool]$chkAltCred.IsChecked -and ($null -eq $script:Credential)) {
-        Set-StatusText 'Select Set to enter the credential, or clear Use an Alternate Credential.'
-        [void](Show-ThemedMessage -Owner $window -Title 'Credential' -Message 'Use an Alternate Credential is ticked, but no credential is set. Select Set to enter it, or clear the box.' -Icon Warn)
+        Set-StatusText 'Set the credential, or clear the box for an alternate credential.'
+        [void](Show-ThemedMessage -Owner $window -Title 'Credential' -Message 'The box for an alternate credential is ticked, but no credential is set. Set the credential, or clear the box.' -Icon Warn)
         return
     }
     $arrComputer = @(Get-TickedComputer)

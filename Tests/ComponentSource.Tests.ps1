@@ -241,15 +241,15 @@ Describe 'Copy and removal through a share that the test provides' {
     BeforeAll {
         $script:ShareRoot = Join-Path -Path $TestDrive -ChildPath 'fakeshare'
         [void](New-Item -Path $script:ShareRoot -ItemType Directory -Force)
-        InModuleScope ClientHealth -Parameters @{ Root = $script:ShareRoot } { param($Root) $script:TestShareRoot = $Root }
+        $env:CH_TEST_SHARE = $script:ShareRoot
         Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { 'C:\Windows' }
-        Mock -ModuleName ClientHealth -CommandName Connect-ClientHealthAdminShare -MockWith { [pscustomobject]@{ Root = $script:TestShareRoot; Drive = '' } }
+        Mock -ModuleName ClientHealth -CommandName Connect-ClientHealthAdminShare -MockWith { [pscustomobject]@{ Root = $env:CH_TEST_SHARE; Drive = '' } }
     }
 
     It 'copies a file to a folder on the share, lists the target before the copy, and gives the target path' {
         $state = [hashtable]::Synchronized(@{ Step = ''; Cancel = $false; SourceCopied = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
         $r = Copy-ClientHealthSource -Source $script:Iso -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0001' -State $state -WarningAction SilentlyContinue
-        $r.Failed.Count | Should -Be 0
+        $r.Failed.Count | Should -Be 0 -Because (($r.Failed.Values | ForEach-Object { [string]$_ }) -join '; ')
         $r.Path['fake-target'] | Should -Be 'C:\Windows\ClientHealthSource-t0001\win.iso'
         Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0001\win.iso') | Should -BeTrue
         @($state.SourceCopied) | Should -Contain 'fake-target'
@@ -269,12 +269,12 @@ Describe 'Copy and removal through a share that the test provides' {
     }
 
     It 'reports a share that cannot be read as a copy that is left, not as an empty share' {
-        InModuleScope ClientHealth -Parameters @{ Missing = (Join-Path -Path $TestDrive -ChildPath 'no-such-share') } { param($Missing) $script:TestShareRoot = $Missing }
+        $env:CH_TEST_SHARE = (Join-Path -Path $TestDrive -ChildPath 'no-such-share')
         try {
             $left = Remove-ClientHealthSource -ComputerName @('fake-target') -WarningAction SilentlyContinue
             $left.ContainsKey('fake-target') | Should -BeTrue
         } finally {
-            InModuleScope ClientHealth -Parameters @{ Root = $script:ShareRoot } { param($Root) $script:TestShareRoot = $Root }
+            $env:CH_TEST_SHARE = $script:ShareRoot
         }
     }
 
@@ -290,23 +290,23 @@ Describe 'Copy and removal through a share that the test provides' {
         $big = Join-Path -Path $TestDrive -ChildPath 'big.wim'
         $fs = [System.IO.File]::Create($big); $fs.SetLength(9MB); $fs.Close()
         $state = [hashtable]::Synchronized(@{ Step = ''; Cancel = $false; SourceCopied = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); SeenBeforeFolder = $null })
-        InModuleScope ClientHealth -Parameters @{ State = $state } {
-            param($State)
-            # The share function runs before the folder is made: it records the list at that time, and then sets Cancel after the first block.
-            $script:TestState = $State
-        }
+        # The mock of New-Item runs when the folder is made: it records the list at that time, and sets Cancel for the first block.
+        $global:ChTestState = $state
         Mock -ModuleName ClientHealth -CommandName New-Item -MockWith {
-            $script:TestState['SeenBeforeFolder'] = @($script:TestState['SourceCopied']).Count
-            $script:TestState['Cancel'] = $true
-            Microsoft.PowerShell.management\New-Item @PSBoundParameters
+            $global:ChTestState['SeenBeforeFolder'] = @($global:ChTestState['SourceCopied']).Count
+            $global:ChTestState['Cancel'] = $true
+            Microsoft.PowerShell.Management\New-Item @PSBoundParameters
         }
         $r = Copy-ClientHealthSource -Source $big -ComputerName @('fake-target') -FolderName 'ClientHealthSource-t0004' -State $state -WarningAction SilentlyContinue
         $state.SeenBeforeFolder | Should -Be 1 -Because 'the target is on the list before the folder is made'
         $r.Failed['fake-target'] | Should -Be 'Cancelled.'
         Test-Path -LiteralPath (Join-Path -Path $script:ShareRoot -ChildPath 'ClientHealthSource-t0004\big.wim') | Should -BeFalse -Because 'the partial file is removed'
         @($r.Copied) | Should -Contain 'fake-target'
+        Remove-Variable -Name ChTestState -Scope Global -ErrorAction SilentlyContinue
         (Remove-ClientHealthSource -ComputerName @('fake-target') -WarningAction SilentlyContinue).Count | Should -Be 0
     }
+
+    AfterAll { Remove-Item Env:\CH_TEST_SHARE -ErrorAction SilentlyContinue }
 }
 
 Describe 'The window handles the copy, the credential and the matrix as the review asked' {
