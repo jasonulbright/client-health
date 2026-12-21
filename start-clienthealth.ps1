@@ -640,6 +640,7 @@ $gridMatrix.ItemsSource = $tblMatrix.DefaultView
 function Initialize-CheckList {
     # Reads the Checks folder. A check that was ticked or cleared before keeps its state.
     param([hashtable]$Keep = @{})
+    $script:CheckListLoading = $true
     $script:AllCheck = @(Get-ClientHealthCheck -Id 'All')
     $tblCheck.Rows.Clear()
     foreach ($objCheck in $script:AllCheck) {
@@ -649,7 +650,17 @@ function Initialize-CheckList {
         $strRepair = Get-CheckRepairText -Check $objCheck
         [void]$tblCheck.Rows.Add($boolSelected, [string]$objCheck.Id, [string]$objCheck.Name, $strDescription, $strRepair, ('{0}{1}Repair: {2}' -f $strDescription, [Environment]::NewLine, $strRepair))
     }
+    $script:CheckListLoading = $false
+    # The matrix has one column for each ticked check (Update-Matrix is defined below, and runs only after the script has read it).
+    Update-Matrix -KeepSelection
 }
+
+# A tick in the Checks list adds or removes the column of that check in the matrix.
+$script:CheckListLoading = $false
+$tblCheck.Add_ColumnChanged({
+    param($sender, $e)
+    if (($e.Column.ColumnName -eq 'Selected') -and -not $script:CheckListLoading -and -not $script:IsBusy) { Update-Matrix -KeepSelection }
+})
 
 # The style of a check cell: the colors by the text of the cell (the text always says the result, so the color is no more than a help).
 # The colors are light tints that keep the theme text readable on both themes. A selected cell keeps the theme highlight.
@@ -720,9 +731,13 @@ function Update-Matrix {
     $txtDetail.Text = 'Select a computer to read its findings.'
 
     $arrRun = @($script:AllCheck | Where-Object { $script:RunCheckId -contains $_.Id })
-    $arrLine = @(ConvertTo-ClientHealthMatrix -Result $script:ResultList.ToArray() -Check $arrRun)
-    if ($arrLine.Count -eq 0) { $gridMatrix.ItemsSource = $tblMatrix.DefaultView; return }
-    $arrCheckId = @($arrLine[0].PSObject.Properties.Name | Where-Object { @('ComputerName', 'Worst') -notcontains $_ })
+    $arrLine = @()
+    if ($script:ResultList.Count -gt 0) { $arrLine = @(ConvertTo-ClientHealthMatrix -Result $script:ResultList.ToArray() -Check $arrRun) }
+    # One column for each ticked check, in the order of the Checks folder, as the matrix of the proof of concept window. The columns exist
+    # from the start and follow the ticks of the Checks list, so a scan fills them.
+    $hashTicked = @{}
+    foreach ($objRow in $tblCheck.Rows) { $hashTicked[[string]$objRow['Id']] = [bool]$objRow['Selected'] }
+    $arrCheckId = @($script:AllCheck | Where-Object { $hashTicked.ContainsKey([string]$_.Id) -and $hashTicked[[string]$_.Id] } | ForEach-Object { [string]$_.Id })
 
     [void]$tblMatrix.Columns.Add('Selected', [bool])
     [void]$tblMatrix.Columns.Add('CanRepair', [bool])
@@ -738,6 +753,7 @@ function Update-Matrix {
         if ($null -ne $objCheck) { $strHeader = [string]$objCheck.ColumnTitle }
         $gridMatrix.Columns.Insert($gridMatrix.Columns.Count - 1, (New-StatusColumn -Index $i -Header $strHeader))
     }
+    if ($arrLine.Count -eq 0) { $script:BulkTick = $false; $gridMatrix.ItemsSource = $tblMatrix.DefaultView; return }
 
     foreach ($objLine in $arrLine) {
         $strComputer = [string]$objLine.ComputerName
@@ -1137,9 +1153,9 @@ function Invoke-Repair {
         }
         if ($source.Source) {
             $hashSource = @{ Source = $source.Source; Copy = [bool]$source.Copy; FolderName = ('ClientHealthSource-{0}' -f [System.Guid]::NewGuid().ToString('N').Substring(0, 8)) }
-            if ($source.Copy -and $DryRun) { $strSourceLine = ('The source of the Component Store check is {0}. A dry run does not copy it.' -f $source.Source) }
-            elseif ($source.Copy) { $strSourceLine = ('The source of the Component Store check is {0}. The app copies it to each target first and removes the copy after the run.' -f $source.Source) }
-            else { $strSourceLine = ('The source of the Component Store check is {0}, on each target.' -f $source.Source) }
+            if ($source.Copy -and $DryRun) { $strSourceLine = ('Repair source: {0}. A dry run does not copy it.' -f $source.Source) }
+            elseif ($source.Copy) { $strSourceLine = ('Repair source: {0}. The app copies it to each target first and removes the copy after the run.' -f $source.Source) }
+            else { $strSourceLine = ('Repair source: {0}, on each target.' -f $source.Source) }
             $listLine.Add($strSourceLine)
         }
     }
@@ -1266,8 +1282,16 @@ $btnClearTicks.Add_Click({
 })
 $gridMatrix.Add_SelectionChanged({ Update-Detail })
 
-$btnChecksAll.Add_Click({ foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $true } })
-$btnChecksNone.Add_Click({ foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $false } })
+$btnChecksAll.Add_Click({
+    $script:CheckListLoading = $true
+    try { foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $true } } finally { $script:CheckListLoading = $false }
+    Update-Matrix -KeepSelection
+})
+$btnChecksNone.Add_Click({
+    $script:CheckListLoading = $true
+    try { foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $false } } finally { $script:CheckListLoading = $false }
+    Update-Matrix -KeepSelection
+})
 $btnChecksReload.Add_Click({
     $hashKeep = @{}
     foreach ($objRow in $tblCheck.Rows) { $hashKeep[[string]$objRow['Id']] = [bool]$objRow['Selected'] }
