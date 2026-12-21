@@ -1,33 +1,28 @@
 # App-specific names for Window.Tests.ps1 and Show-ContrastViolations.ps1.
-# The main window has two view containers. The shell shows one container at a time
-# (Set-ActiveView). Each view lists the container, its sidebar button and the active
-# view name the theme uses.
+# The main window has one surface, laid out as the proof of concept window: no sidebar, no view buttons and no view switch. The one view lists
+# its container and the active view name the theme uses. It has no view button.
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'The STA runspace hands state to WPF event handlers and theme getters through global variables.')]
 param()
 $script:AppConfig = @{
     Title         = 'Client Health'
     Shell         = 'start-clienthealth.ps1'
     Xaml          = 'MainWindow.xaml'
-    OptionsButton = 'btnOptions'
+    OptionsButton = ''
     LogLabel      = 'lblLogOutput'
     Views         = @(
-        @{ Name = 'Computers'; Container = 'viewComputers'; Button = 'btnViewComputers' }
-        @{ Name = 'Checks';    Container = 'viewChecks';    Button = 'btnViewChecks' }
+        @{ Name = 'Computers'; Container = 'mainSurface'; Button = '' }
     )
     # The panes of the Options dialog, in the order of its category buttons.
     DialogPanes   = @('paneConnection', 'paneAbout')
 }
 
-# Rows of the shape that the shell puts in the grids (a row of the matrix table and a row of the checks table), so the grids show real
-# cell text. The check columns of the matrix are added by the shell at run time, so only the fixed columns have sample rows here.
+# Sample computers for the matrix. Open-TestWindow loads the real checks into the Checks list and builds the matrix columns with the code of the
+# start script (Initialize-TestMainWindow in WindowHarness.ps1). Set-TestMatrixRow puts these computers under those columns. The Checks list
+# has no sample rows: it shows the real checks, and a window with no checks fails when it opens.
 $script:SampleRows = @{
     gridMatrix = @(
         [PSCustomObject]@{ Selected = $true; CanRepair = $true; Computer = 'computer-a'; Worst = 'Fail' }
         [PSCustomObject]@{ Selected = $false; CanRepair = $false; Computer = 'computer-b'; Worst = 'Pass' }
-    )
-    gridChecks = @(
-        [PSCustomObject]@{ Selected = $true; Name = 'ConfigMgr Client'; Description = 'The client service runs and the client is installed.'; Repair = 'Start the service, or install the client again.' }
-        [PSCustomObject]@{ Selected = $false; Name = 'Windows Update Reset'; Description = 'The Windows Update components work. On Demand: not ticked by default.'; Repair = 'Reset the Windows Update components.' }
     )
 }
 
@@ -37,17 +32,17 @@ $script:MainMeasureScript = {
     $cfg = $Arguments.Config
     $w = Open-TestWindow -XamlPath (Join-Path $Root $cfg.Xaml) -Dark $Arguments.Dark -Width $Arguments.W -Height $Arguments.H
     try {
-    foreach ($grid in $Arguments.Rows.Keys) {
-        $g = $w.FindName($grid)
-        $g.ItemsSource = @($Arguments.Rows[$grid])
-        # The first row is selected, so that the selected state (white text on the highlight) is measured too.
-        if (@($Arguments.Rows[$grid]).Count -gt 0) { $g.SelectedIndex = 0 }
-    }
-    # The target box gets its items, as the shell gives them at start, so the items of the box are measured too.
-    $w.FindName('cmbTarget').ItemsSource = @('This Computer', 'Computer Names', 'List File', 'AD Group', 'OU')
-    $w.FindName('cmbTarget').SelectedIndex = 0
+    Set-TestMatrixRow -Row @($Arguments.Rows['gridMatrix'])
+    # The first row of each grid is selected, so that the selected state (white text on the highlight) is measured too.
+    $w.FindName('gridMatrix').SelectedIndex = 0
+    $w.FindName('lstChecks').SelectedIndex = 0
     # Entered text, so the contrast of the input text is measured too.
-    $w.FindName('txtTarget').Text = 'computer-a, computer-b'
+    $w.FindName('txtNames').Text = 'computer-a, computer-b'
+    $w.FindName('txtList').Text = 'C:\lists\computers.txt'
+    $w.FindName('txtGroup').Text = 'Servers'
+    $w.FindName('txtOu').Text = 'OU=Workstations,DC=example,DC=test'
+    # The log drawer is open, so that its text is measured too.
+    $w.FindName('expLog').IsExpanded = $true
     $w.FindName('txtServer').Text = 'dc01.example.test'
     $w.FindName('txtFilter').Text = 'computer'
     $w.FindName('txtDetail').Text = 'computer-a' + [Environment]::NewLine + 'ConfigMgr Client: Fail. The client service is stopped. Fix: Start the service.'

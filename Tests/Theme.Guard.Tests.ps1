@@ -186,9 +186,9 @@ Describe 'Blue backgrounds have white text (a)' {
 
     It 'finds the item controls of the main window, so that a rename cannot empty the scan' {
         [xml]$xml = $script:objMainDoc.Text
-        @($xml.SelectNodes("//*[local-name()='ComboBox']")).Count | Should -BeGreaterOrEqual 1
-        @($xml.SelectNodes("//*[local-name()='DataGrid']")).Count | Should -BeGreaterOrEqual 2
-        @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'ComboBoxItem').Count | Should -BeGreaterOrEqual 1
+        @($xml.SelectNodes("//*[local-name()='ListBox']")).Count | Should -BeGreaterOrEqual 1
+        @($xml.SelectNodes("//*[local-name()='DataGrid']")).Count | Should -BeGreaterOrEqual 1
+        @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'ListBoxItem').Count | Should -BeGreaterOrEqual 1
         @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'DataGridCell').Count | Should -BeGreaterOrEqual 1
         @(Get-KeyedNodeTable -Text $script:objMainDoc.Text -Name 'Style' -Target 'DataGridRow').Count | Should -BeGreaterOrEqual 1
     }
@@ -219,23 +219,15 @@ Describe 'Blue backgrounds have white text (a)' {
         @(Get-SelectedStateViolation -Text $strPage -Source 's' -Context $strContext).Count | Should -Be 0
     }
 
-    It 'finds the sidebar buttons of the window and lists each in the theme call of the shell' {
+    It 'has no sidebar button in the window, and the Options button is a neutral button that the sidebar theme does not touch' {
         $objAst = Get-ScriptAst -Path $script:strShellPath
-        $arrThemed = @(Get-ShellThemedButton -Ast $objAst)
-        $arrThemed.Count | Should -BeGreaterOrEqual 3
         [xml]$xml = $script:objMainDoc.Text
-        $arrSidebar = @($xml.SelectNodes("//*[local-name()='Button'][contains(@Style,'ViewButtonStyle') or contains(@Style,'OptionsButtonStyle')]"))
-        $arrSidebar.Count | Should -BeGreaterOrEqual 3
-        $arrMissing = foreach ($objButton in $arrSidebar) {
-            $strName = $objButton.GetAttribute('Name', $script:strXamlNamespace)
-            if (-not $strName) { 'a sidebar button has no x:Name' } elseif ($arrThemed -notcontains $strName) { $strName }
-        }
-        @($arrMissing) | Should -BeNullOrEmpty
+        @($xml.SelectNodes("//*[local-name()='Button'][contains(@Style,'ViewButtonStyle') or contains(@Style,'OptionsButtonStyle')]")).Count | Should -Be 0
         $objInit = @(Get-AstCommand -Ast $objAst -Name 'Initialize-SuiteTheme')
         $objInit.Count | Should -Be 1
-        (Get-CommandParameterValue -Command $objInit[0] -Name 'ViewButtons') | Should -Be '$script:ViewButtons'
-        (Get-CommandParameterValue -Command $objInit[0] -Name 'OptionsButton') | Should -Be '$btnOptions'
-        @(Get-AstCommand -Ast $objAst -Name 'Update-SidebarButtonTheme').Count | Should -BeGreaterOrEqual 3
+        (Get-CommandParameterValue -Command $objInit[0] -Name 'ViewButtons') | Should -Be '@()'
+        (Get-CommandParameterValue -Command $objInit[0] -Name 'OptionsButton') | Should -BeNullOrEmpty
+        @(Get-AstCommand -Ast $objAst -Name 'Update-SidebarButtonTheme').Count | Should -BeGreaterOrEqual 2
     }
 }
 
@@ -331,9 +323,6 @@ Describe 'Theme helpers of SuiteCommon behave and are used (a, b)' {
         $strToggle | Should -Match 'ChangeTheme\(\$window, ''Light\.Blue''\)'
         $strToggle | Should -Match 'Update-SidebarButtonTheme'
         $strToggle | Should -Match 'Update-TitleBarBrushes'
-        $objView = Get-AstFunction -Ast $objShell -Name 'Set-ActiveView'
-        $objView | Should -Not -BeNullOrEmpty
-        @(Get-AstCommand -Ast $objView -Name 'Update-SidebarButtonTheme').Count | Should -BeGreaterThan 0
         $intDialog = @($script:arrXamlDoc | Where-Object { $_.Kind -eq 'Dialog' }).Count
         $intDialog | Should -Be 4
         $arrDialogCall = @(Get-AstCommand -Ast $objShell -Name 'Set-DialogTheme')
@@ -395,7 +384,6 @@ Describe 'Fonts do not depend on the theme (b)' {
 
     It 'keeps the page title, the progress title, the log header, the computer count and the Options headers SemiBold' {
         $arrExpect = @(
-            @{ Source = 'MainWindow.xaml'; Name = 'txtModuleTitle' }, @{ Source = 'MainWindow.xaml'; Name = 'txtProgressTitle' }
             @{ Source = 'MainWindow.xaml'; Name = 'lblLogOutput' }
         )
         foreach ($hashCase in $arrExpect) {

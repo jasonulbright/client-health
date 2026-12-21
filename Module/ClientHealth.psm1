@@ -1293,6 +1293,222 @@ function Remove-ClientHealthSetup {
     Invoke-Command @hashInvoke
 }
 
+function Get-ClientHealthSourceSetting {
+    <#
+    .SYNOPSIS
+        Checks the repair source of the Component Store check (the source box of the window).
+
+    .DESCRIPTION
+        With no text there is no source. A path on the target must have a drive letter: a network share does not work through
+        remoting, because the remote session cannot pass the credential to the share. A path on this computer must exist, and a
+        file is an ISO, WIM or ESD file. Returns IsValid, Message (a fixed text for the person), Source and Copy (true when the
+        source is copied to the targets first).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [AllowEmptyString()][string]$Path = '',
+        [bool]$CopyFromThisComputer = $false
+    )
+    $strPath = $Path.Trim().Trim('"')
+    if ($strPath.Length -eq 0) {
+        return [pscustomobject]@{ IsValid = $true; Message = ''; Source = ''; Copy = $false }
+    }
+    if ($CopyFromThisComputer) {
+        if (-not (Test-Path -LiteralPath $strPath)) {
+            return [pscustomobject]@{ IsValid = $false; Message = 'The source was not found on this computer. Choose an ISO, WIM or ESD file, or a folder, or clear the box.'; Source = $strPath; Copy = $true }
+        }
+        if ((Test-Path -LiteralPath $strPath -PathType Leaf) -and ($strPath -notmatch '\.(iso|wim|esd)$')) {
+            return [pscustomobject]@{ IsValid = $false; Message = 'The source is an ISO, WIM or ESD file, or a folder.'; Source = $strPath; Copy = $true }
+        }
+        return [pscustomobject]@{ IsValid = $true; Message = ''; Source = $strPath; Copy = $true }
+    }
+    if ($strPath.StartsWith('\\')) {
+        return [pscustomobject]@{ IsValid = $false; Message = 'A source on a network share does not work, because the remote session cannot pass the credential to the share. Use a path on the target, or copy the source from this computer.'; Source = $strPath; Copy = $false }
+    }
+    if ($strPath -notmatch '^[A-Za-z]:\\') {
+        return [pscustomobject]@{ IsValid = $false; Message = 'Enter the path as the target sees it, with a drive letter, for example D:\sources\install.wim.'; Source = $strPath; Copy = $false }
+    }
+    return [pscustomobject]@{ IsValid = $true; Message = ''; Source = $strPath; Copy = $false }
+}
+
+function Copy-ClientHealthFileStep {
+    # Copies one file in blocks, so that the window shows the progress and Cancel stops the copy. A partial file is removed.
+    param(
+        [string]$From,
+        [string]$To,
+        [string]$Label,
+        [hashtable]$State,
+        [long]$DoneBefore = 0,
+        [long]$Total = 0
+    )
+    $intBlock = 4MB
+    $arrBuffer = New-Object -TypeName 'byte[]' -ArgumentList $intBlock
+    $objIn = [System.IO.File]::Open($From, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+    $boolDone = $false
+    try {
+        $objOut = [System.IO.File]::Open($To, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        try {
+            $longDone = $DoneBefore
+            $dtmShown = Get-Date
+            while (($intRead = $objIn.Read($arrBuffer, 0, $intBlock)) -gt 0) {
+                if (Test-ClientHealthCancel -State $State) { throw 'Cancelled.' }
+                $objOut.Write($arrBuffer, 0, $intRead)
+                $longDone += $intRead
+                if ((((Get-Date) - $dtmShown).TotalMilliseconds -ge 500) -and ($Total -gt 0)) {
+                    Write-ClientHealthStep -State $State -Text ('{0}: {1}%' -f $Label, [int](100 * $longDone / $Total))
+                    $dtmShown = Get-Date
+                }
+            }
+            $boolDone = $true
+        } finally {
+            $objOut.Dispose()
+        }
+    } finally {
+        $objIn.Dispose()
+        if (-not $boolDone) { Remove-Item -LiteralPath $To -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Connect-ClientHealthAdminShare {
+    # Opens the share ADMIN$ of a target. With a credential, the share gets a PSDrive for it. Returns Root and Drive (the PSDrive name,
+    # empty when no PSDrive was made). The caller removes the PSDrive.
+    param(
+        [string]$ComputerName,
+        [System.Management.Automation.PSCredential]$Credential,
+        [string]$DriveName
+    )
+    $strRoot = '\\{0}\ADMIN$' -f $ComputerName
+    if ($null -eq $Credential) {
+        return [pscustomobject]@{ Root = $strRoot; Drive = '' }
+    }
+    [void](New-PSDrive -Name $DriveName -PSProvider FileSystem -Root $strRoot -Credential $Credential -Scope Global -ErrorAction Stop)
+    # The drive makes the SMB connection with the credential. The UNC path then works for the .NET file calls too.
+    return [pscustomobject]@{ Root = $strRoot; Drive = $DriveName }
+}
+
+function Copy-ClientHealthSource {
+    <#
+    .SYNOPSIS
+        Copies the repair source (an ISO, WIM or ESD file, or a folder) from this computer to each target, below %windir% on the target.
+    .DESCRIPTION
+        A source on this computer is not a path on the target, and a network share does not work through remoting, so the source goes to the
+        target first, through the share ADMIN$ with the credential of the run. Only administrators and SYSTEM can write below %windir%.
+        The copy writes the progress to the state hashtable (Step) and stops when Cancel is true. A target that is this computer gets
+        the path of the source as it is, and no copy. Returns a hashtable: Path (computer name in lower case and the path on that
+        target), Failed (computer name in lower case and the reason), Copied (the names that have a copy to remove).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [string[]]$ComputerName = @(),
+        [System.Management.Automation.PSCredential]$Credential,
+        [string]$FolderName,
+        [hashtable]$State
+    )
+    $hashOut = @{ Path = @{}; Failed = @{}; Copied = @() }
+    $boolFolder = Test-Path -LiteralPath $Source -PathType Container
+    $arrFile = @()
+    $strLeaf = Split-Path -Path $Source.TrimEnd('\') -Leaf
+    if ($boolFolder) {
+        $arrFile = @(Get-ChildItem -LiteralPath $Source -File -Recurse -Force)
+        $strBase = (Resolve-Path -LiteralPath $Source).ProviderPath.TrimEnd('\')
+    } else {
+        $arrFile = @(Get-Item -LiteralPath $Source)
+    }
+    $longTotal = [long]0
+    foreach ($objFile in $arrFile) { $longTotal += $objFile.Length }
+    $intIndex = 0
+    foreach ($strName in @($ComputerName)) {
+        $intIndex++
+        $strKey = $strName.ToLowerInvariant()
+        if (Test-ClientHealthLocalName -Name $strName) {
+            $hashOut.Path[$strKey] = $Source
+            continue
+        }
+        if (Test-ClientHealthCancel -State $State) { $hashOut.Failed[$strKey] = 'Cancelled.'; continue }
+        $strDrive = ('ChSrc{0}' -f $intIndex)
+        $objShare = $null
+        try {
+            Write-ClientHealthStep -State $State -Text ('Connecting to {0}.' -f $strName)
+            $hashWin = @{ ComputerName = $strName; ScriptBlock = { $env:windir }; ErrorAction = 'Stop' }
+            if ($null -ne $Credential) { $hashWin['Credential'] = $Credential }
+            $strWindir = [string](Invoke-Command @hashWin)
+            $objShare = Connect-ClientHealthAdminShare -ComputerName $strName -Credential $Credential -DriveName $strDrive
+            # A copy of an earlier run is removed first.
+            foreach ($objOld in @(Get-ChildItem -LiteralPath $objShare.Root -Force -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.PSIsContainer -and ($_.Name -like 'ClientHealthSource-*') })) {
+                Remove-Item -LiteralPath $objOld.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            $strFolder = Join-Path -Path $objShare.Root -ChildPath $FolderName
+            # The name goes to the list of the window before the folder is made, so a close in the middle of the copy still finds it.
+            if (($null -ne $State) -and $State.ContainsKey('SourceCopied')) { [void]$State['SourceCopied'].Add($strKey) }
+            [void](New-Item -Path $strFolder -ItemType Directory -ErrorAction Stop)
+            $hashOut.Copied += $strKey
+            $longDone = [long]0
+            $strLabel = 'Copying {0} to {1}' -f $strLeaf, $strName
+            if ($boolFolder) {
+                $strTargetRoot = Join-Path -Path $strFolder -ChildPath $strLeaf
+                foreach ($objFile in $arrFile) {
+                    $strRelative = $objFile.FullName.Substring($strBase.Length).TrimStart('\')
+                    $strTo = Join-Path -Path $strTargetRoot -ChildPath $strRelative
+                    [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($strTo))
+                    Copy-ClientHealthFileStep -From $objFile.FullName -To $strTo -Label $strLabel -State $State -DoneBefore $longDone -Total $longTotal
+                    $longDone += $objFile.Length
+                }
+                $hashOut.Path[$strKey] = ('{0}\{1}\{2}' -f $strWindir.TrimEnd('\'), $FolderName, $strLeaf)
+            } else {
+                Copy-ClientHealthFileStep -From $arrFile[0].FullName -To (Join-Path -Path $strFolder -ChildPath $strLeaf) -Label $strLabel -State $State -DoneBefore 0 -Total $longTotal
+                $hashOut.Path[$strKey] = ('{0}\{1}\{2}' -f $strWindir.TrimEnd('\'), $FolderName, $strLeaf)
+            }
+            Write-ClientHealthStep -State $State -Text ('Copied {0} to {1}.' -f $strLeaf, $strName)
+        } catch {
+            $hashOut.Failed[$strKey] = $_.Exception.Message
+            Write-Warning -Message ('The source was not copied to {0}: {1}' -f $strName, $_.Exception.Message)
+        } finally {
+            if (($null -ne $objShare) -and $objShare.Drive) { Remove-PSDrive -Name $objShare.Drive -Scope Global -ErrorAction SilentlyContinue }
+        }
+    }
+    return $hashOut
+}
+
+function Remove-ClientHealthSource {
+    <#
+    .SYNOPSIS
+        Removes the copy of the repair source from each target.
+
+    .DESCRIPTION
+        Removes the folders ClientHealthSource-* below the Windows folder. Returns the names that kept a copy, in a hashtable
+        with the reason.
+    #>
+    param(
+        [string[]]$ComputerName = @(),
+        [System.Management.Automation.PSCredential]$Credential,
+        [hashtable]$State
+    )
+    $hashLeft = @{}
+    $intIndex = 0
+    foreach ($strName in @($ComputerName)) {
+        $intIndex++
+        if (Test-ClientHealthLocalName -Name $strName) { continue }
+        $objShare = $null
+        try {
+            Write-ClientHealthStep -State $State -Text ('Removing the copy of the source from {0}.' -f $strName)
+            $objShare = Connect-ClientHealthAdminShare -ComputerName $strName -Credential $Credential -DriveName ('ChSrcRm{0}' -f $intIndex)
+            # A share that cannot be read is a failure, not an empty share: the copy can still be there.
+            if (-not (Test-Path -LiteralPath $objShare.Root)) { throw ('The share {0} cannot be read.' -f $objShare.Root) }
+            foreach ($objOld in @(Get-ChildItem -LiteralPath $objShare.Root -Force -ErrorAction Stop | Where-Object -FilterScript { $_.PSIsContainer -and ($_.Name -like 'ClientHealthSource-*') })) {
+                Remove-Item -LiteralPath $objOld.FullName -Recurse -Force -ErrorAction Stop
+            }
+        } catch {
+            $hashLeft[$strName.ToLowerInvariant()] = $_.Exception.Message
+            Write-Warning -Message ('The copy of the source was not removed from {0}: {1}' -f $strName, $_.Exception.Message)
+        } finally {
+            if (($null -ne $objShare) -and $objShare.Drive) { Remove-PSDrive -Name $objShare.Drive -Scope Global -ErrorAction SilentlyContinue }
+        }
+    }
+    return $hashLeft
+}
+
 function Invoke-ClientHealthBlock {
     # Runs one script block of a check on the targets, or on this computer. Returns the answers, each with
     # PSComputerName, and the error text of each target (lower case name) that stopped.
@@ -1953,5 +2169,8 @@ Export-ModuleMember -Function @(
     'Get-ClientHealthExitCode',
     'Get-ClientHealthDefaultReportPath',
     'Get-ClientHealthNameFromFile',
-    'Get-ClientHealthCountText'
+    'Get-ClientHealthCountText',
+    'Get-ClientHealthSourceSetting',
+    'Copy-ClientHealthSource',
+    'Remove-ClientHealthSource'
 )

@@ -122,20 +122,6 @@
                 </Style.Triggers>
             </Style>
 
-            <!-- The sidebar buttons. SuiteCommon sets their colors for the theme (Update-SidebarButtonTheme). -->
-            <Style x:Key="ViewButtonStyle" TargetType="Button" BasedOn="{StaticResource ThemedButtonStyle}">
-                <Setter Property="Height" Value="36"/>
-                <Setter Property="Margin" Value="8,2,8,2"/>
-                <Setter Property="Padding" Value="12,0,12,0"/>
-                <Setter Property="HorizontalContentAlignment" Value="Left"/>
-                <Setter Property="FontSize" Value="13"/>
-                <Setter Property="FontWeight" Value="Bold"/>
-            </Style>
-
-            <Style x:Key="OptionsButtonStyle" TargetType="Button" BasedOn="{StaticResource ViewButtonStyle}">
-                <Setter Property="Margin" Value="8,24,8,2"/>
-            </Style>
-
             <Style x:Key="SquareInlineButtonStyle" TargetType="Button" BasedOn="{StaticResource ThemedButtonStyle}">
                 <Setter Property="Template" Value="{DynamicResource SuiteNeutralButtonTemplate}"/>
                 <Setter Property="Height" Value="26"/>
@@ -143,6 +129,16 @@
                 <Setter Property="Padding" Value="12,0,12,0"/>
                 <Setter Property="Margin" Value="0,0,8,0"/>
                 <Setter Property="FontSize" Value="12"/>
+            </Style>
+
+            <!-- Narrow and medium buttons of the left panel and the action row. The width is in the style, not in the button. -->
+            <Style x:Key="NarrowButtonStyle" TargetType="Button" BasedOn="{StaticResource SquareInlineButtonStyle}">
+                <Setter Property="MinWidth" Value="60"/>
+                <Setter Property="Padding" Value="8,0,8,0"/>
+            </Style>
+
+            <Style x:Key="MediumButtonStyle" TargetType="Button" BasedOn="{StaticResource SquareInlineButtonStyle}">
+                <Setter Property="MinWidth" Value="90"/>
             </Style>
 
             <Style x:Key="LogButtonStyle" TargetType="Button" BasedOn="{StaticResource SquareInlineButtonStyle}">
@@ -192,19 +188,13 @@
                 <Setter Property="RowHeaderWidth" Value="0"/>
                 <Setter Property="BorderThickness" Value="0"/>
                 <Setter Property="ColumnHeaderHeight" Value="26"/>
-                <Setter Property="RowHeight" Value="24"/>
+                <Setter Property="RowHeight" Value="28"/>
                 <Setter Property="FontSize" Value="11"/>
                 <Setter Property="Background" Value="{DynamicResource MahApps.Brushes.ThemeBackground}"/>
                 <Setter Property="Foreground" Value="{DynamicResource MahApps.Brushes.ThemeForeground}"/>
                 <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource MahApps.Brushes.Gray8}"/>
                 <Setter Property="AlternationCount" Value="2"/>
                 <Setter Property="RowStyle" Value="{StaticResource ViewDataGridRow}"/>
-            </Style>
-
-            <!-- A grid with a text that wraps: each row takes the height of its text. -->
-            <Style x:Key="WrapViewDataGrid" TargetType="DataGrid" BasedOn="{StaticResource ViewDataGrid}">
-                <Setter Property="RowHeight" Value="NaN"/>
-                <Setter Property="MinRowHeight" Value="24"/>
             </Style>
 
             <!-- A selected cell shows white text (IdealForeground) on the theme highlight, the same as a selected row. -->
@@ -227,13 +217,6 @@
                         <Setter Property="ToolTipService.IsEnabled" Value="False"/>
                     </DataTrigger>
                 </Style.Triggers>
-            </Style>
-
-            <!-- The long texts of the Checks grid wrap, so the whole text is on screen. The rows take the height of the text. -->
-            <Style x:Key="GridCellWrapStyle" TargetType="TextBlock" BasedOn="{StaticResource GridCellTextStyle}">
-                <Setter Property="TextWrapping" Value="Wrap"/>
-                <Setter Property="Margin" Value="0,3,0,3"/>
-                <Setter Property="VerticalAlignment" Value="Center"/>
             </Style>
 
             <!-- Column headers keep the case of their text (Title Case). MahApps makes them upper case by default. -->
@@ -265,290 +248,340 @@
                 <Setter Property="VerticalAlignment" Value="Center"/>
                 <Setter Property="Margin" Value="0,0,8,0"/>
             </Style>
+
+            <!-- The group boxes, radio buttons and the check list of the POC layout, drawn with the MahApps styles. A group box
+                 header keeps the case of its text (Title Case). -->
+            <Style TargetType="GroupBox">
+                <Setter Property="Margin" Value="0,0,0,8"/>
+                <Setter Property="Padding" Value="6"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GroupBox">
+                            <DockPanel>
+                                <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" Margin="0,0,0,4" RecognizesAccessKey="False"/>
+                                <Border BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter/>
+                                </Border>
+                            </DockPanel>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style TargetType="RadioButton" BasedOn="{StaticResource MahApps.Styles.RadioButton}">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Margin" Value="0,2,0,2"/>
+            </Style>
+
+            <Style TargetType="ListBox" BasedOn="{StaticResource MahApps.Styles.ListBox}">
+                <Setter Property="BorderBrush" Value="{DynamicResource MahApps.Brushes.Gray2}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+            </Style>
+
+            <!-- A check in the list is one row of 28 px. A selected row shows white text on the theme highlight, as every list does. -->
+            <Style x:Key="CheckListItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource MahApps.Styles.ListBoxItem}">
+                <Setter Property="MinHeight" Value="28"/>
+                <Setter Property="Padding" Value="6,0,6,0"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
+                                <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="IsSelected" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource MahApps.Brushes.Highlight}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource MahApps.Brushes.IdealForeground}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <!-- The log drawer: a plain header (the text of the theme on the window color) with an arrow, and the body below it. -->
+            <Style x:Key="LogExpanderStyle" TargetType="Expander">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Expander">
+                            <DockPanel>
+                                <ToggleButton DockPanel.Dock="Top" Focusable="True" Cursor="Hand"
+                                              AutomationProperties.Name="Log Output"
+                                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="{DynamicResource MahApps.Brushes.ThemeBackground}" Padding="0,4,0,4">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path x:Name="Arrow" Data="M 0 0 L 4 4 L 0 8 Z" Fill="{DynamicResource MahApps.Brushes.Text}"
+                                                          Margin="0,0,6,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                                                    <ContentPresenter Content="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"
+                                                                      VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Arrow" Property="RenderTransform">
+                                                        <Setter.Value>
+                                                            <RotateTransform Angle="90"/>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <ContentPresenter x:Name="Body" Visibility="Collapsed"/>
+                            </DockPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsExpanded" Value="True">
+                                    <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
 
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="230"/>
-            <ColumnDefinition Width="1"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
+    <!-- The layout of the proof of concept window (ClientHealthWindow.xaml): a status line at the bottom, a left panel with the
+         Targets, Credential and Checks groups, and a right panel with the actions, the filter, the matrix and the findings. -->
+    <DockPanel x:Name="mainSurface" Margin="10">
 
-        <Border Grid.Column="0">
+        <!-- Status line. The suite footer puts the site text at its right end. -->
+        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0" Padding="0,6,0,0" Margin="0,8,0,0">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Margin="14,14,14,12">
-                    <TextBlock x:Name="txtAppTitle" Text="Client Health"
-                               FontSize="20" FontWeight="Bold" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="txtVersion" Text="" FontSize="10"
-                               Foreground="{DynamicResource MahApps.Brushes.Gray1}"
-                               Margin="0,2,0,0"/>
-                </StackPanel>
-
-                <StackPanel DockPanel.Dock="Bottom" Margin="14,0,14,14">
-                    <Separator Margin="0,8,0,10"/>
-                    <DockPanel LastChildFill="False" Margin="0,0,0,10">
-                        <TextBlock Text="Enable Actions" DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12"/>
-                        <Controls:ToggleSwitch x:Name="toggleActions"
-                                               DockPanel.Dock="Right"
-                                               IsOn="False"
-                                               OnContent="" OffContent=""
-                                               MinWidth="0"
-                                               AutomationProperties.Name="Enable Actions"
-                                               ToolTip="Turn on the repair of computers, after a confirmation. Scan and Dry Run need no switch."/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <TextBlock x:Name="txtThemeLabel" Text="Dark Theme"
-                                   DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12"/>
-                        <Controls:ToggleSwitch x:Name="toggleTheme"
-                                               DockPanel.Dock="Right"
-                                               IsOn="True"
-                                               OnContent="" OffContent=""
-                                               MinWidth="0"
-                                               AutomationProperties.Name="Theme"
-                                               ToolTip="Switch between the dark theme and the light theme."/>
-                    </DockPanel>
-                </StackPanel>
-
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel>
-                        <Button x:Name="btnViewComputers" Content="Computers" Style="{StaticResource ViewButtonStyle}"
-                                ToolTip="Choose the computers, scan them and repair the findings."/>
-                        <Button x:Name="btnViewChecks"    Content="Checks"    Style="{StaticResource ViewButtonStyle}"
-                                ToolTip="Choose the checks that a scan runs, and read what each repair does."/>
-
-                        <Button x:Name="btnOptions" Content="Options"
-                                Style="{StaticResource OptionsButtonStyle}"
-                                ToolTip="Set the site code and the SMS Provider."/>
-                    </StackPanel>
-                </ScrollViewer>
+                <ProgressBar x:Name="barProgress" DockPanel.Dock="Right" Width="160" Height="14" IsIndeterminate="False" Visibility="Hidden"
+                             AutomationProperties.Name="Run in Progress"
+                             ToolTip="Shows that a scan or a repair runs."/>
+                <TextBlock x:Name="txtStatus" Text="Ready." VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="Status"/>
             </DockPanel>
         </Border>
 
-        <Border Grid.Column="1" Background="{DynamicResource MahApps.Brushes.Gray8}"/>
+        <!-- Left panel: targets, credential, checks. -->
+        <DockPanel DockPanel.Dock="Left" Width="340" Margin="0,0,10,0">
 
-        <Grid Grid.Column="2">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="120"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+            <!-- Extras of the released app that the POC window has no place for: the version, Options and the theme. -->
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                <Separator Margin="0,0,0,8"/>
+                <DockPanel LastChildFill="False">
+                    <Button x:Name="btnOptions" DockPanel.Dock="Left" Content="Options" Style="{StaticResource MediumButtonStyle}" Margin="0"
+                            ToolTip="Set the site code and the SMS Provider."/>
+                    <TextBlock x:Name="txtVersion" DockPanel.Dock="Right" Text="" FontSize="10" VerticalAlignment="Center"
+                               Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
+                </DockPanel>
+                <DockPanel LastChildFill="False" Margin="0,8,0,0">
+                    <TextBlock x:Name="txtThemeLabel" Text="Dark Theme" DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12"/>
+                    <Controls:ToggleSwitch x:Name="toggleTheme" DockPanel.Dock="Right" IsOn="True" OnContent="" OffContent="" MinWidth="0"
+                                           AutomationProperties.Name="Theme"
+                                           ToolTip="Switch between the dark theme and the light theme."/>
+                </DockPanel>
+            </StackPanel>
 
-            <Border Grid.Row="0" Background="{DynamicResource MahApps.Brushes.Gray10}" Padding="16,12,16,10">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,0,0">
                 <StackPanel>
-                    <TextBlock x:Name="txtModuleTitle" Text="Computers" FontSize="18" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="txtModuleSubtitle"
-                               Text="Choose the computers, then select Scan. A scan only reads."
-                               FontSize="11"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource MahApps.Brushes.Gray1}"
-                               Margin="0,2,0,0"/>
+                    <GroupBox Header="Targets">
+                        <StackPanel>
+                            <RadioButton x:Name="rbLocal" GroupName="Target" Content="This Computer" IsChecked="True"
+                                         AutomationProperties.Name="This Computer"
+                                         ToolTip="Scan and repair the computer that runs this app."/>
+                            <RadioButton x:Name="rbNames" GroupName="Target" Content="Computer Names or FQDNs"
+                                         AutomationProperties.Name="Computer Names or FQDNs"
+                                         ToolTip="Scan the computers whose names you enter."/>
+                            <TextBox x:Name="txtNames" Height="60" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                     Margin="18,2,0,4" Padding="6,4,6,4" FontSize="12"
+                                     AutomationProperties.Name="Computer Names, One in Each Line or Separated by Commas"
+                                     ToolTip="Enter computer names separated by a comma, a space or a new line."/>
+                            <RadioButton x:Name="rbList" GroupName="Target" Content="List File (TXT or CSV)"
+                                         AutomationProperties.Name="List File"
+                                         ToolTip="Scan the computers that a TXT or CSV file lists."/>
+                            <DockPanel Margin="18,2,0,4">
+                                <Button x:Name="btnBrowse" DockPanel.Dock="Right" Content="Browse" Style="{StaticResource NarrowButtonStyle}" Margin="6,0,0,0"
+                                        ToolTip="Choose a list file of computer names (TXT or CSV)."/>
+                                <TextBox x:Name="txtList" Height="26" FontSize="12" Padding="6,4,6,4"
+                                         AutomationProperties.Name="List File Path"
+                                         ToolTip="The path of the list file."/>
+                            </DockPanel>
+                            <RadioButton x:Name="rbGroup" GroupName="Target" Content="AD Group (Nested Groups Included)"
+                                         AutomationProperties.Name="AD Group"
+                                         ToolTip="Scan the computers of an AD group, nested groups included."/>
+                            <TextBox x:Name="txtGroup" Height="26" FontSize="12" Padding="6,4,6,4" Margin="18,2,0,4"
+                                     AutomationProperties.Name="AD Group Name or Distinguished Name"
+                                     ToolTip="The name or the distinguished name of the AD group."/>
+                            <RadioButton x:Name="rbOu" GroupName="Target" Content="OU (Distinguished Name)"
+                                         AutomationProperties.Name="OU"
+                                         ToolTip="Scan the computers of an OU."/>
+                            <TextBox x:Name="txtOu" Height="26" FontSize="12" Padding="6,4,6,4" Margin="18,2,0,2"
+                                     AutomationProperties.Name="OU Distinguished Name"
+                                     ToolTip="The distinguished name of the OU, for example OU=Workstations,DC=contoso,DC=com."/>
+                            <CheckBox x:Name="chkChildOUs" Content="Include Child OUs" FontSize="12" IsChecked="True" Margin="18,2,0,4"
+                                      AutomationProperties.Name="Include Child OUs"
+                                      ToolTip="For an OU target: include the computers of the OUs below it."/>
+                            <CheckBox x:Name="chkDisabled" Content="Include Disabled Computer Accounts" FontSize="12" Margin="0,4,0,2"
+                                      AutomationProperties.Name="Include Disabled Computer Accounts"
+                                      ToolTip="For a group or an OU target: include the computer accounts that are disabled."/>
+                            <TextBlock Text="Domain Controller or Domain (Optional)" FontSize="12" Margin="0,4,0,2"/>
+                            <TextBox x:Name="txtServer" Height="26" FontSize="12" Padding="6,4,6,4"
+                                     AutomationProperties.Name="Domain Controller or Domain"
+                                     ToolTip="The domain or the domain controller for the group and OU lookups. Leave it empty for the domain of this computer."/>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Credential">
+                        <StackPanel>
+                            <CheckBox x:Name="chkAltCred" Content="Use an Alternate Credential" FontSize="12"
+                                      AutomationProperties.Name="Use an Alternate Credential"
+                                      ToolTip="Use another account for the scan and the repair. The app keeps it in memory only."/>
+                            <DockPanel Margin="0,6,0,0">
+                                <Button x:Name="btnSetCred" DockPanel.Dock="Left" Content="Set" Style="{StaticResource NarrowButtonStyle}"
+                                        AutomationProperties.Name="Set Credential"
+                                        ToolTip="Enter the user name and the password of the other account."/>
+                                <TextBlock x:Name="txtCred" Text="Current Account" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           ToolTip="The account that the scan and the repair use."/>
+                            </DockPanel>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Checks">
+                        <StackPanel>
+                            <ListBox x:Name="lstChecks" Height="300" ItemContainerStyle="{StaticResource CheckListItemStyle}"
+                                     AutomationProperties.Name="Checks to Run"
+                                     ToolTip="The checks that the Checks folder holds. A scan runs the ticked checks. Point to a check to read what it finds and what its repair does.">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  ToolTip="{Binding Tip}" FontSize="12"
+                                                  AutomationProperties.Name="{Binding Name}">
+                                            <TextBlock Text="{Binding Name}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button x:Name="btnChecksAll" Content="All" Style="{StaticResource NarrowButtonStyle}"
+                                        ToolTip="Tick every check."/>
+                                <Button x:Name="btnChecksNone" Content="None" Style="{StaticResource NarrowButtonStyle}"
+                                        ToolTip="Clear the tick of every check."/>
+                                <Button x:Name="btnChecksReload" Content="Reload Folder" Style="{StaticResource MediumButtonStyle}" Margin="0"
+                                        ToolTip="Load the check files of the Checks folder again, after you add or remove a check file."/>
+                            </StackPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <TextBlock Text="Computers at the Same Time" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBox x:Name="txtThrottle" Text="32" Width="50" Height="26" FontSize="12" Padding="6,4,6,4" HorizontalAlignment="Right"
+                                         AutomationProperties.Name="Computers at the Same Time"
+                                         ToolTip="How many computers the scan and the repair handle at the same time. A number from 1 to 256."/>
+                            </DockPanel>
+
+                            <!-- The repair source of the Component Store check. The box is an extra below the POC controls of this group. -->
+                            <TextBlock Text="Component Store Repair Source" FontSize="12" Margin="0,8,0,2"/>
+                            <TextBox x:Name="txtComponentSource" Height="26" FontSize="12" Padding="6,4,6,4"
+                                     Controls:TextBoxHelper.Watermark="ISO, WIM or ESD file, or folder"
+                                     AutomationProperties.Name="Component Store Repair Source"
+                                     ToolTip="The path of an ISO, WIM or ESD file, or a folder, as the target sees it. Empty: DISM uses Windows Update."/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button x:Name="btnSourceFile" Content="Browse File" Style="{StaticResource MediumButtonStyle}"
+                                        ToolTip="Choose an ISO, WIM or ESD file on this computer. The app copies it to each target before the repair."/>
+                                <Button x:Name="btnSourceFolder" Content="Browse Folder" Style="{StaticResource MediumButtonStyle}" Margin="0"
+                                        ToolTip="Choose a folder on this computer, for example an extracted ISO. The app copies it to each target before the repair."/>
+                            </StackPanel>
+                            <CheckBox x:Name="chkSourceCopy" Content="Copy From This Computer First" FontSize="12" Margin="0,6,0,0"
+                                      AutomationProperties.Name="Copy the Source From This Computer First"
+                                      ToolTip="Tick it when the path is on this computer. The app copies the source to each target and removes the copy after the run."/>
+                        </StackPanel>
+                    </GroupBox>
                 </StackPanel>
-            </Border>
+            </ScrollViewer>
+        </DockPanel>
 
-            <Grid Grid.Row="1" Margin="8,0,8,0">
+        <!-- Right panel: actions, filter, matrix, findings. -->
+        <DockPanel>
+            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <Button x:Name="btnScan" Content="Scan (No Change)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"
+                        ToolTip="Run the ticked checks on the computers. A scan changes nothing."/>
+                <Button x:Name="btnRepair" Content="Repair Ticked Computers" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,8,0"
+                        ToolTip="Repair the ticked computers, after a confirmation. Needs Enable Actions. With Dry Run ticked, it shows what the repair would do and changes nothing."/>
+                <CheckBox x:Name="chkDryRun" Content="Dry Run (WhatIf)" FontSize="12" VerticalAlignment="Center" Margin="0,0,16,0"
+                          AutomationProperties.Name="Dry Run"
+                          ToolTip="Show what the repair of the ticked computers would do. Nothing changes, and Enable Actions is not needed."/>
+                <Button x:Name="btnExport" Content="Export Report" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,8,0"
+                        ToolTip="Save the results as a CSV file and an HTML report."/>
+                <Button x:Name="btnCancelWork" Content="Cancel" Style="{StaticResource MediumButtonStyle}" Margin="0,0,24,0"
+                        ToolTip="Stop the work that runs now. The run stops before the next check."/>
+                <TextBlock Text="Enable Actions" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <Controls:ToggleSwitch x:Name="toggleActions" IsOn="False" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center"
+                                       AutomationProperties.Name="Enable Actions"
+                                       ToolTip="Turn on the repair of computers, after a confirmation. Scan and Dry Run need no switch."/>
+            </WrapPanel>
 
-                <!-- ============================================================ -->
-                <!-- View: Computers                                              -->
-                <!-- ============================================================ -->
-                <Grid x:Name="viewComputers" Visibility="Visible">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="110"/>
-                    </Grid.RowDefinitions>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="btnTickFindings" Content="Tick All With a Finding" Style="{StaticResource SquareInlineButtonStyle}"
+                            ToolTip="Tick the Repair box of every computer that has a finding."/>
+                    <Button x:Name="btnClearTicks" Content="Clear Ticks" Style="{StaticResource SquareInlineButtonStyle}" Margin="0"
+                            ToolTip="Clear the Repair box of every computer."/>
+                </StackPanel>
+                <TextBlock Text="Filter" Style="{StaticResource FieldLabelStyle}" Margin="0,0,6,0"/>
+                <CheckBox x:Name="chkOnlyFindings" Content="Only Computers With a Finding" FontSize="12" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,12,0"
+                          AutomationProperties.Name="Only Computers With a Finding"
+                          ToolTip="Hide the computers where every check passed."/>
+                <TextBox x:Name="txtFilter" Height="26" FontSize="12" Padding="6,4,6,4"
+                         AutomationProperties.Name="Filter by Computer Name, Check Result or Finding"
+                         ToolTip="Show only the computers whose name or finding contains this text."/>
+            </DockPanel>
 
-                    <!-- Targets. A wrap panel keeps every box inside the window at the minimum width. -->
-                    <WrapPanel Grid.Row="0" Margin="8,8,8,0">
-                        <TextBlock Text="Targets" Style="{StaticResource FieldLabelStyle}" Margin="0,0,8,6"/>
-                        <ComboBox x:Name="cmbTarget" Width="170" Height="26" FontSize="12" Margin="0,0,8,6"
-                                  ItemContainerStyle="{StaticResource ThemedComboBoxItemStyle}"
-                                  AutomationProperties.Name="Target Type"
-                                  ToolTip="Choose where the list of computers comes from."/>
-                        <TextBox x:Name="txtTarget" Width="320" Height="26" FontSize="12" Padding="6,4,6,4" Margin="0,0,8,6"
-                                 Controls:TextBoxHelper.Watermark="Names, a path, a group or an OU"
-                                 AutomationProperties.Name="Target"
-                                 ToolTip="Enter computer names separated by a comma or a space, the path of a list file, the name of a group, or the distinguished name of an OU."/>
-                        <Button x:Name="btnBrowse" Content="Browse" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,16,6"
-                                ToolTip="Choose a list file of computer names (TXT or CSV)."/>
-                        <CheckBox x:Name="chkChildOUs" Content="Include Child OUs" FontSize="12" Margin="0,0,16,6" VerticalAlignment="Center" IsChecked="True"
-                                  AutomationProperties.Name="Include Child OUs"
-                                  ToolTip="For an OU target: include the computers of the OUs below it."/>
-                        <CheckBox x:Name="chkDisabled" Content="Include Disabled Computer Accounts" FontSize="12" Margin="0,0,16,6" VerticalAlignment="Center"
-                                  AutomationProperties.Name="Include Disabled Computer Accounts"
-                                  ToolTip="For a group or an OU target: include the computer accounts that are disabled."/>
-                        <TextBlock Text="Domain Controller" Style="{StaticResource FieldLabelStyle}" Margin="0,0,8,6"/>
-                        <TextBox x:Name="txtServer" Width="180" Height="26" FontSize="12" Padding="6,4,6,4" Margin="0,0,16,6"
-                                 Controls:TextBoxHelper.Watermark="Domain or domain controller"
-                                 AutomationProperties.Name="Domain Controller"
-                                 ToolTip="The domain or the domain controller for the group and OU lookups. Leave it empty for the domain of this computer."/>
-                        <CheckBox x:Name="chkAltCred" Content="Alternate Credential" FontSize="12" Margin="0,0,8,6" VerticalAlignment="Center"
-                                  AutomationProperties.Name="Alternate Credential"
-                                  ToolTip="Use another account for the scan and the repair. The app keeps it in memory only."/>
-                        <Button x:Name="btnSetCred" Content="Set Credential" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,0,6"
-                                ToolTip="Enter the user name and the password of the other account."/>
-                    </WrapPanel>
-
-                    <!-- Actions and filter. -->
-                    <WrapPanel Grid.Row="1" Margin="8,4,8,6">
-                        <Button x:Name="btnScan" Content="Scan" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,12,6"
-                                ToolTip="Run the checks on the computers without a change."/>
-                        <Button x:Name="btnRepair" Content="Repair" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,12,6"
-                                ToolTip="Repair the ticked computers. Needs Enable Actions, and asks for a confirmation."/>
-                        <Button x:Name="btnDryRun" Content="Dry Run" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,12,6"
-                                ToolTip="Show what the repair of the ticked computers would do. Nothing changes."/>
-                        <Button x:Name="btnExport" Content="Export Report" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,16,6"
-                                ToolTip="Save the results as a CSV file and an HTML report."/>
-                        <TextBlock Text="Filter" Style="{StaticResource FieldLabelStyle}" Margin="0,0,8,6"/>
-                        <TextBox x:Name="txtFilter" Width="160" Height="26" FontSize="12" Padding="6,4,6,4" Margin="0,0,12,6"
-                                 Controls:TextBoxHelper.Watermark="Part of a name"
-                                 AutomationProperties.Name="Filter"
-                                 ToolTip="Show only the computers whose name or finding contains this text."/>
-                        <CheckBox x:Name="chkOnlyFindings" Content="Only Computers With a Finding" FontSize="12" Margin="0,0,12,6" VerticalAlignment="Center"
-                                  AutomationProperties.Name="Only Computers With a Finding"
-                                  ToolTip="Hide the computers where every check passed."/>
-                        <Button x:Name="btnTickFindings" Content="Tick All With a Finding" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,12,6"
-                                ToolTip="Tick the Repair box of every computer that has a finding."/>
-                        <Button x:Name="btnClearTicks" Content="Clear Ticks" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,0,6"
-                                ToolTip="Clear the Repair box of every computer."/>
-                    </WrapPanel>
-
-                    <!-- One row per computer, one column per check. The script adds the check columns before the last column. -->
-                    <DataGrid x:Name="gridMatrix" Grid.Row="2" SelectionMode="Single" Margin="8,0,8,0"
-                              Style="{StaticResource ViewDataGrid}"
-                              ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}"
-                              ToolTip="One row for each computer and one column for each check. Select a row to read the findings.">
-                        <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Repair" Width="Auto" MinWidth="64" CanUserSort="False" IsReadOnly="False">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  IsEnabled="{Binding CanRepair}"
-                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                  AutomationProperties.Name="Repair This Computer"
-                                                  ToolTip="Tick to repair this computer. Only a computer with a repairable finding can be ticked."/>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Computer" Width="Auto" MinWidth="120" MaxWidth="240" Binding="{Binding Computer}"/>
-                            <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Result" Width="Auto" MinWidth="80" MaxWidth="160" Binding="{Binding Worst}"/>
-                            <DataGridTemplateColumn Header="" Width="*" MinWidth="0" CanUserResize="False" CanUserSort="False" IsReadOnly="True"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
-
-                    <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Margin="8,0,8,0"
-                                  Background="{DynamicResource MahApps.Brushes.Gray8}"
-                                  ResizeDirection="Rows"/>
-
-                    <TextBox x:Name="txtDetail" Grid.Row="4" Margin="8,0,8,0" Style="{StaticResource DetailTextStyle}"
-                             AutomationProperties.Name="Findings of the Selected Computer"
-                             ToolTip="The findings and the proposed fixes of the selected computer."
-                             Text="Select a computer to read its findings."/>
-                </Grid>
-
-                <!-- ============================================================ -->
-                <!-- View: Checks                                                 -->
-                <!-- ============================================================ -->
-                <Grid x:Name="viewChecks" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <WrapPanel Grid.Row="0" Margin="8,8,8,0">
-                        <Button x:Name="btnChecksAll" Content="All" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,12,6"
-                                ToolTip="Tick every check."/>
-                        <Button x:Name="btnChecksNone" Content="None" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,12,6"
-                                ToolTip="Clear the tick of every check."/>
-                        <Button x:Name="btnChecksReload" Content="Reload" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,16,6"
-                                ToolTip="Load the check files of the Checks folder again."/>
-                        <TextBlock Text="Computers at the Same Time" Style="{StaticResource FieldLabelStyle}" Margin="0,0,8,6"/>
-                        <TextBox x:Name="txtThrottle" Width="64" Height="26" FontSize="12" Padding="6,4,6,4" Margin="0,0,0,6" Text="32"
-                                 AutomationProperties.Name="Computers at the Same Time"
-                                 ToolTip="How many computers the scan and the repair handle at the same time. A number from 1 to 256."/>
-                    </WrapPanel>
-                    <DataGrid x:Name="gridChecks" Grid.Row="1" SelectionMode="Single" Margin="8,0,8,8"
-                              Style="{StaticResource WrapViewDataGrid}"
-                              ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}"
-                              ToolTip="The checks that the Checks folder holds. A scan runs the ticked checks.">
-                        <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Run" Width="Auto" MinWidth="48" CanUserSort="False" IsReadOnly="False">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                  AutomationProperties.Name="Run This Check"
-                                                  ToolTip="Tick to run this check in a scan."/>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Check" Width="Auto" MinWidth="140" MaxWidth="260" Binding="{Binding Name}"/>
-                            <DataGridTextColumn ElementStyle="{StaticResource GridCellWrapStyle}" Header="Description" Width="*" MinWidth="200" Binding="{Binding Description}"/>
-                            <DataGridTextColumn ElementStyle="{StaticResource GridCellWrapStyle}" Header="Repair" Width="*" MinWidth="160" Binding="{Binding Repair}"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </Grid>
-
-                <Border x:Name="progressOverlay"
-                        Visibility="Collapsed"
-                        IsHitTestVisible="True"
-                        Background="{DynamicResource MahApps.Brushes.ThemeBackground}"
-                        Opacity="0.92">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <Controls:ProgressRing IsActive="True" Width="56" Height="56"
-                                               Foreground="{DynamicResource MahApps.Brushes.Accent}"/>
-                        <TextBlock x:Name="txtProgressTitle"
-                                   Text="Scanning..."
-                                   FontSize="18" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,14,0,0"/>
-                        <TextBlock x:Name="txtProgressStep"
-                                   Text=""
-                                   FontSize="12"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,6,0,0"
-                                   Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
-                        <Button x:Name="btnCancelWork" Content="Cancel" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,14,0,0" HorizontalAlignment="Center" ToolTip="Stop the work that runs now."/>
-                    </StackPanel>
-                </Border>
-            </Grid>
-
-            <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch"
-                          Background="{DynamicResource MahApps.Brushes.Gray8}"
-                          ResizeDirection="Rows"/>
-
-            <Border Grid.Row="3">
+            <!-- The log of the released app. It is a drawer at the bottom of the right panel. It is closed at the start. -->
+            <Expander x:Name="expLog" Style="{StaticResource LogExpanderStyle}" DockPanel.Dock="Bottom" Margin="0,6,0,0" IsExpanded="False"
+                      ToolTip="Open the messages that the app writes while it works.">
+                <Expander.Header>
+                    <TextBlock x:Name="lblLogOutput" Text="Log Output" FontSize="11" FontWeight="SemiBold"/>
+                </Expander.Header>
                 <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,2,4,2">
-                        <TextBlock x:Name="lblLogOutput" DockPanel.Dock="Left" Text="Log Output"
-                                   FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
-                                   Margin="8,4,0,4"/>
-                        <Button x:Name="btnOpenLog" DockPanel.Dock="Right" Content="Open Log File"
-                                Style="{StaticResource LogButtonStyle}"
+                    <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,2,0,2">
+                        <Button x:Name="btnOpenLog" DockPanel.Dock="Right" Content="Open Log File" Style="{StaticResource LogButtonStyle}"
                                 ToolTip="Open the log file of this session."/>
                     </DockPanel>
-                    <TextBox x:Name="txtLog" ToolTip="The messages that the app writes while it works."
+                    <TextBox x:Name="txtLog" Height="120" ToolTip="The messages that the app writes while it works."
                              AutomationProperties.Name="Log Output"
                              IsReadOnly="True"
                              TextWrapping="NoWrap"
                              VerticalScrollBarVisibility="Auto"
                              HorizontalScrollBarVisibility="Auto"
                              FontFamily="Cascadia Code, Consolas, Courier New"
-                             FontSize="11"
-                             BorderThickness="0"
-                             Margin="4,0,4,4"/>
+                             FontSize="11"/>
                 </DockPanel>
-            </Border>
+            </Expander>
 
-            <Border Grid.Row="4" Padding="8,4,8,4"
-                    Background="{DynamicResource MahApps.Brushes.Gray10}">
-                <TextBlock x:Name="txtStatus" Text="Ready."/>
-            </Border>
-        </Grid>
-    </Grid>
+            <TextBox x:Name="txtDetail" DockPanel.Dock="Bottom" Height="120" Margin="0,6,0,0" Style="{StaticResource DetailTextStyle}"
+                     AutomationProperties.Name="Findings of the Selected Computer"
+                     ToolTip="The findings and the proposed fixes of the selected computer."
+                     Text="Select a computer to read its findings."/>
+
+            <!-- One row for each computer, one column for each check. The script adds the check columns before the last column. -->
+            <DataGrid x:Name="gridMatrix" SelectionMode="Single" FrozenColumnCount="2" ColumnHeaderHeight="40"
+                      Style="{StaticResource ViewDataGrid}"
+                      ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
+                      CellStyle="{StaticResource GridCellStyle}"
+                      AutomationProperties.Name="One Row for Each Computer, One Column for Each Check"
+                      ToolTip="One row for each computer and one column for each check. Select a row to read the findings.">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="Repair" Width="Auto" MinWidth="64" CanUserSort="False" IsReadOnly="False">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          IsEnabled="{Binding CanRepair}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          AutomationProperties.Name="Repair This Computer"
+                                          ToolTip="Tick to repair this computer. Only a computer with a repairable finding can be ticked."/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Computer" Width="Auto" MinWidth="120" MaxWidth="240" Binding="{Binding Computer}"/>
+                    <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Result" Width="Auto" MinWidth="80" MaxWidth="160" Binding="{Binding Worst}"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+    </DockPanel>
 </Controls:MetroWindow>

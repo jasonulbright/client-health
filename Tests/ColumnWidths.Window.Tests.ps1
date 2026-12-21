@@ -36,6 +36,8 @@ BeforeAll {
         foreach ($p in $short[0].PSObject.Properties) {
             $long | Add-Member -NotePropertyName $p.Name -NotePropertyValue $(if ($p.Value -is [string]) { $script:LongText } else { $p.Value })
         }
+        # Every check cell of the long row is long too.
+        $long | Add-Member -NotePropertyName Cell -NotePropertyValue $script:LongText
         $script:ShortAndLong[$grid] = @{ Short = $short; Long = $long }
     }
 
@@ -104,10 +106,10 @@ BeforeAll {
                         }
                     }
                 }
-                foreach ($name in $Arguments.Sets.Keys) { $g = $win.FindName($name); if ($g) { $g.ItemsSource = @($Arguments.Sets[$name].Short) } }
+                Set-TestMatrixRow -Row @($Arguments.Sets['gridMatrix'].Short)
                 Wait-Layout $win
                 $shortRows = @(Read-Grids $false)
-                foreach ($name in $Arguments.Sets.Keys) { $g = $win.FindName($name); if ($g) { $g.ItemsSource = @($Arguments.Sets[$name].Short) + @($Arguments.Sets[$name].Long) } }
+                Set-TestMatrixRow -Row (@($Arguments.Sets['gridMatrix'].Short) + @($Arguments.Sets['gridMatrix'].Long))
                 Wait-Layout $win
                 $longRows = @(Read-Grids $true)
                 [pscustomobject]@{ Short = $shortRows; Long = $longRows }
@@ -126,8 +128,8 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
         $script:Result = @($script:Measured['{0}|{1}' -f $Theme, $Size])[0]
     }
 
-    It 'has a text grid in each of the views with rows' {
-        @($script:Result.Short | Where-Object { $_.Columns.Count -gt 0 }).Count | Should -BeGreaterOrEqual 2
+    It 'has the matrix with its columns' {
+        @($script:Result.Short | Where-Object { $_.Grid -eq 'gridMatrix' -and $_.Columns.Count -gt 0 }).Count | Should -Be 1
     }
 
     It 'fits a column that does not take the free width to its widest cell text' {
@@ -146,9 +148,6 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
                 if (@($stars | Where-Object { -not $_.Wraps -and -not $_.IsLast }).Count -gt 0) { '{0}/{1}: {2}' -f $g.View, $g.Grid, (($stars | ForEach-Object { '"{0}"' -f $_.Header }) -join ', ') }
             })
         $bad | Should -BeNullOrEmpty -Because ('grids with columns that share the free width: ' + ($bad -join '; '))
-        $checks = @($script:Result.Short | Where-Object { $_.Grid -eq 'gridChecks' })[0]
-        ($checks.Columns | Measure-Object -Property Actual -Sum).Sum | Should -BeGreaterOrEqual ($checks.Width - 30)
-        @($checks.Columns | Where-Object { $_.Wraps }).Count | Should -Be 2
     }
     It 'makes no column wider than 700 px, also with a very long text' {
         $bad = @(foreach ($g in @($script:Result.Short) + @($script:Result.Long)) {
@@ -172,8 +171,9 @@ Describe 'Grid columns <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $scrip
         $bad | Should -BeNullOrEmpty -Because ('text that is not trimmed: ' + ($bad -join '; '))
     }
 
+    # The matrix has one column for each check (27 columns), so it scrolls sideways with its Repair and Computer columns frozen.
     It 'does not scroll a grid sideways with the short rows' {
-        $bad = @(foreach ($g in $script:Result.Short | Where-Object { $_.Viewport -gt 0 -and $_.ExtentWidth -gt ($_.Viewport + 1) }) { '{0}/{1}: content {2} px in {3} px' -f $g.View, $g.Grid, [int]$g.ExtentWidth, [int]$g.Viewport })
+        $bad = @(foreach ($g in $script:Result.Short | Where-Object { $_.Grid -ne 'gridMatrix' -and $_.Viewport -gt 0 -and $_.ExtentWidth -gt ($_.Viewport + 1) }) { '{0}/{1}: content {2} px in {3} px' -f $g.View, $g.Grid, [int]$g.ExtentWidth, [int]$g.Viewport })
         $bad | Should -BeNullOrEmpty -Because ('grids that scroll sideways: ' + ($bad -join '; '))
     }
 }

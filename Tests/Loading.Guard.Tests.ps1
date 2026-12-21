@@ -18,10 +18,12 @@ BeforeAll {
 }
 
 Describe 'The work can be cancelled' {
-    It 'has a Cancel button on the progress overlay and the overlay takes the click' {
+    It 'has a Cancel button in the action row and a progress bar in the status line, as the proof of concept window has' {
         $xaml = Get-Content -LiteralPath (Join-Path $script:Root 'MainWindow.xaml') -Raw
-        $xaml | Should -Match '<Button x:Name="btnCancelWork" Content="Cancel" Style="\{StaticResource SquareInlineButtonStyle\}"'
-        $xaml | Should -Match '<Border x:Name="progressOverlay"\s+Visibility="Collapsed"\s+IsHitTestVisible="True"'
+        $xaml | Should -Match '<Button x:Name="btnCancelWork" Content="Cancel" Style="\{StaticResource MediumButtonStyle\}"'
+        $xaml | Should -Match '<ProgressBar x:Name="barProgress"[^>]*IsIndeterminate="False" Visibility="Hidden"'
+        $xaml | Should -Match 'AutomationProperties.Name="Run in Progress"'
+        $xaml | Should -Not -Match 'progressOverlay'
     }
 
     It 'wires the button to Invoke-CancelWork' {
@@ -40,7 +42,8 @@ Describe 'The work can be cancelled' {
     It 'enables the button again when new work starts' {
         $fn = Get-FunctionText -Name 'Start-BackgroundWork'
         $fn | Should -Match '\$btnCancelWork\.IsEnabled = \$true'
-        $fn | Should -Match '\$progressOverlay\.Visibility = \[System\.Windows\.Visibility\]::Visible'
+        $fn | Should -Match '\$barProgress\.Visibility = \[System\.Windows\.Visibility\]::Visible'
+        $fn | Should -Match '\$barProgress\.IsIndeterminate = \$true'
     }
 
     It 'gives the engine the Cancel flag in the state of the work' {

@@ -84,6 +84,8 @@ $script:MeasureFunctions = {
             elseif ($e -is [System.Windows.Controls.TextBox]) { $text = $e.Text; $fg = $e.Foreground }
             if ([string]::IsNullOrWhiteSpace($text)) { continue }
             if (-not (Test-VisibleInTree $e)) { continue }
+            # The text of a disabled control is an inactive component: it has no contrast requirement (WCAG 2.1, 1.4.3). The button state tests read it.
+            if (-not $e.IsEnabled) { continue }
             if ($e.ActualWidth -le 0 -or $e.ActualHeight -le 0) { continue }
             $sc = Get-SolidColor $fg
             if (-not $sc) { continue }
@@ -139,9 +141,17 @@ $script:MeasureFunctions = {
         foreach ($e in (Get-VisualDescendants $Window)) {
             if ($e -isnot [System.Windows.FrameworkElement] -or -not $e.Name) { continue }
             if (-not (Test-VisibleInTree $e) -or $e.ActualWidth -le 0) { continue }
+            # The filler header of a grid (PART_FillerColumnHeader) spans the scrolled width of a grid with many columns.
+            if ($e -is [System.Windows.Controls.Primitives.DataGridColumnHeader]) { continue }
             if ($e -isnot [System.Windows.Controls.Primitives.ButtonBase] -and $e -isnot [System.Windows.Controls.TextBox] -and $e -isnot [System.Windows.Controls.Primitives.Selector] -and $e -isnot [System.Windows.Controls.TreeView]) { continue }
             $p = $e.TransformToAncestor($Window).Transform([System.Windows.Point]::new(0, 0))
-            if ($p.X -lt -1 -or $p.Y -lt -1 -or ($p.X + $e.ActualWidth) -gt ($content.ActualWidth + 1) -or ($p.Y + $e.ActualHeight) -gt ($content.ActualHeight + 1)) {
+            # A control below the visible part of a scroll viewer that shows its vertical bar is reachable by scrolling.
+            $scroll = $null
+            for ($v = [System.Windows.Media.VisualTreeHelper]::GetParent($e); $null -ne $v; $v = [System.Windows.Media.VisualTreeHelper]::GetParent($v)) {
+                if ($v -is [System.Windows.Controls.ScrollViewer] -and $v.ComputedVerticalScrollBarVisibility -eq [System.Windows.Visibility]::Visible) { $scroll = $v; break }
+            }
+            $belowInScroll = ($null -ne $scroll) -and ($p.Y -ge -1)
+            if ($p.X -lt -1 -or $p.Y -lt -1 -or ($p.X + $e.ActualWidth) -gt ($content.ActualWidth + 1) -or (-not $belowInScroll -and ($p.Y + $e.ActualHeight) -gt ($content.ActualHeight + 1))) {
                 $rows += [PSCustomObject]@{ Name = $e.Name; X = [math]::Round($p.X); Y = [math]::Round($p.Y); W = [math]::Round($e.ActualWidth); H = [math]::Round($e.ActualHeight); ContentW = [math]::Round($content.ActualWidth); ContentH = [math]::Round($content.ActualHeight) }
             }
         }

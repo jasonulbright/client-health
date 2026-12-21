@@ -40,18 +40,14 @@ BeforeAll {
             $dsCfg = $Arguments.Config
             $dsW = Open-TestWindow -XamlPath (Join-Path $Root $dsCfg.Xaml) -Dark $Arguments.Dark -Width $Arguments.W -Height $Arguments.H
             try {
-                foreach ($dsGrid in $Arguments.Rows.Keys) {
-                    $dsG = $dsW.FindName($dsGrid)
-                    if ($dsG) { $dsG.ItemsSource = @($Arguments.Rows[$dsGrid]) }
-                }
+                Set-TestMatrixRow -Row @($Arguments.Rows['gridMatrix'])
                 Wait-Layout $dsW
-                $dsSidebar = @(foreach ($dsV in $dsCfg.Views) { $dsB = $dsW.FindName($dsV.Button); $dsP = $dsB.TransformToAncestor($dsW).Transform([System.Windows.Point]::new(0, 0)); [pscustomobject]@{ Name = $dsV.Button; Top = $dsP.Y; Bottom = $dsP.Y + $dsB.ActualHeight; Height = $dsB.ActualHeight } })
                 $dsViews = @(foreach ($dsView in $dsCfg.Views) {
                         foreach ($dsV in $dsCfg.Views) { $dsW.FindName($dsV.Container).Visibility = if ($dsV.Name -eq $dsView.Name) { 'Visible' } else { 'Collapsed' } }
                         Wait-Layout $dsW
                         $dsC = $dsW.FindName($dsView.Container)
                         $dsInline = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) { if ($dsEl -is [System.Windows.Controls.Button] -and $dsEl.Name -and $dsEl.Style -and (Test-VisibleInTree $dsEl)) { [pscustomobject]@{ Name = $dsEl.Name; Height = $dsEl.ActualHeight } } })
-                        $dsBoxes = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) { if ($dsEl -is [System.Windows.Controls.TextBox] -and $dsEl.Name -in 'txtTarget', 'txtServer', 'txtFilter', 'txtThrottle' -and (Test-VisibleInTree $dsEl)) { [pscustomobject]@{ Name = $dsEl.Name; Height = $dsEl.ActualHeight } } })
+                        $dsBoxes = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) { if ($dsEl -is [System.Windows.Controls.TextBox] -and $dsEl.Name -in 'txtList', 'txtGroup', 'txtOu', 'txtServer', 'txtFilter', 'txtThrottle', 'txtComponentSource' -and (Test-VisibleInTree $dsEl)) { [pscustomobject]@{ Name = $dsEl.Name; Height = $dsEl.ActualHeight } } })
                         $dsMaxBottom = 0.0; $dsMaxRight = 0.0
                         $dsGrids = @(foreach ($dsEl in (Get-VisualDescendants $dsC)) {
                                 if ($dsEl -is [System.Windows.Controls.DataGrid] -and (Test-VisibleInTree $dsEl)) {
@@ -70,7 +66,7 @@ BeforeAll {
                         }
                         [pscustomobject]@{ View = $dsView.Name; Width = $dsC.ActualWidth; Height = $dsC.ActualHeight; Buttons = $dsInline; Boxes = $dsBoxes; Grids = $dsGrids; VacantHeight = [math]::Max(0, $dsC.ActualHeight - $dsMaxBottom); VacantWidth = [math]::Max(0, $dsC.ActualWidth - $dsMaxRight) }
                     })
-                [pscustomobject]@{ Width = $dsW.ActualWidth; Height = $dsW.ActualHeight; Sidebar = $dsSidebar; Views = $dsViews }
+                [pscustomobject]@{ Width = $dsW.ActualWidth; Height = $dsW.ActualHeight; Views = $dsViews }
             }
             finally { $dsW.Close() }
         }
@@ -82,23 +78,17 @@ AfterAll {
 }
 
 Describe 'Density <Theme> <Size>' -ForEach $script:Cases -Skip:(-not $script:WindowGuard.Allowed) {
-    It 'sizes every sidebar button between 34 and 36 px and fits all of them without scrolling' {
-        $m = $script:Measured['{0}|{1}' -f $Theme, $Size]
-        foreach ($b in $m.Sidebar) { $b.Height | Should -BeIn 34, 35, 36 -Because $b.Name }
-        ($m.Sidebar | Select-Object -Last 1).Bottom | Should -BeLessThan $m.Height
-    }
-
     It 'sizes the inline buttons and the single-line boxes at 26 px in the <View> view' -ForEach $script:ViewCases {
         $m = $script:Measured['{0}|{1}' -f $Theme, $Size].Views | Where-Object View -eq $View
-        foreach ($b in $m.Buttons | Where-Object { $_.Name -notmatch '^btnView|^btnOptions|^btnOpenLog' }) { $b.Height | Should -BeLessOrEqual 28 -Because $b.Name }
+        foreach ($b in $m.Buttons | Where-Object { $_.Name -notmatch '^btnOpenLog' }) { $b.Height | Should -BeLessOrEqual 28 -Because $b.Name }
         foreach ($b in $m.Boxes) { $b.Height | Should -BeIn 26, 27, 28 -Because $b.Name }
     }
 
-    It 'gives grid rows 24 to 26 px and headers 26 px in the <View> view' -ForEach $script:ViewCases {
+    It 'gives the matrix rows of 28 px and a header of one or two lines in the <View> view' -ForEach $script:ViewCases {
         $m = $script:Measured['{0}|{1}' -f $Theme, $Size].Views | Where-Object View -eq $View
         foreach ($g in $m.Grids) {
-            if ($null -ne $g.HeaderHeight) { $g.HeaderHeight | Should -BeLessOrEqual 26.5 -Because $g.Name }
-            if ($null -ne $g.RowHeight) { [math]::Round($g.RowHeight) | Should -BeIn 24, 25, 26 -Because $g.Name }
+            if ($null -ne $g.HeaderHeight) { $g.HeaderHeight | Should -BeLessOrEqual 40.5 -Because $g.Name }
+            if ($null -ne $g.RowHeight) { [math]::Round($g.RowHeight) | Should -Be 28 -Because $g.Name }
         }
     }
 

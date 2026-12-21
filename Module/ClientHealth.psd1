@@ -22,6 +22,9 @@
         'Get-ClientHealthDefaultReportPath'
         'Get-ClientHealthNameFromFile'
         'Get-ClientHealthCountText'
+        'Get-ClientHealthSourceSetting'
+        'Copy-ClientHealthSource'
+        'Remove-ClientHealthSource'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

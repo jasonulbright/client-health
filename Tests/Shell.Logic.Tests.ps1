@@ -13,8 +13,8 @@ BeforeAll {
     $script:ShellPath = Join-Path $script:AppRoot 'start-clienthealth.ps1'
     $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
     $wanted = 'Get-ChPreferences', 'Save-ChPreferences', 'ConvertTo-TitleCaseText', 'Get-CellText', 'ConvertTo-ComputerNameList',
-        'Get-ThrottleValue', 'Get-TargetControlState', 'Get-TargetSetting', 'Get-FilterExpression', 'Get-DetailText',
-        'Get-CheckRepairText', 'Get-CheckDescriptionText', 'Test-RepairReady', 'Test-DryRunReady', 'Get-ConfirmCountText',
+        'Get-ThrottleValue', 'Get-TargetKindName', 'Get-TargetSetting', 'Get-FilterExpression', 'Get-DetailText',
+        'Get-CheckRepairText', 'Get-CheckDescriptionText', 'Test-RepairReady', 'Test-DryRunReady', 'Test-RepairButtonReady', 'Get-ConfirmCountText',
         'Get-CloseWarningText', 'New-ActionId', 'Resolve-ClientHealthActionLogPath', 'New-ActionRecord',
         'ConvertTo-ActionLogLine', 'Write-ActionLog', 'Get-RepairSummary', 'Test-ScriptOwnsProcess', 'Test-ConnectionSetting'
     foreach ($n in $wanted) {
@@ -26,9 +26,6 @@ BeforeAll {
     $cell = $script:Ast.Find({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq '$script:CellText' }, $true)
     if (-not $cell) { throw 'the cell text table was not found in the script' }
     $script:CellText = & ([scriptblock]::Create($cell.Right.Extent.Text))
-    $meta = $script:Ast.Find({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq '$script:ViewMeta' }, $true)
-    if (-not $meta) { throw 'the view table was not found in the script' }
-    $script:RealViewMeta = & ([scriptblock]::Create($meta.Right.Extent.Text))
     $script:Site = [pscustomobject]@{ Active = $false }
     $script:TempRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('chlogic-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $script:TempRoot -Force | Out-Null
@@ -136,18 +133,14 @@ Describe 'Target parsing helpers' {
         Get-ThrottleValue -Text $Text | Should -Be $Expected
     }
 
-    It 'turns on the boxes that the kind "<Kind>" needs' -ForEach @(
-        @{ Kind = 'This Computer'; Text = $false; Browse = $false; ChildOUs = $false; Server = $false }
-        @{ Kind = 'Computer Names'; Text = $true; Browse = $false; ChildOUs = $false; Server = $false }
-        @{ Kind = 'List File'; Text = $true; Browse = $true; ChildOUs = $false; Server = $false }
-        @{ Kind = 'AD Group'; Text = $true; Browse = $false; ChildOUs = $false; Server = $true }
-        @{ Kind = 'OU'; Text = $true; Browse = $false; ChildOUs = $true; Server = $true }
+    It 'reads the target kind "<Kind>" from the choice of the radio buttons' -ForEach @(
+        @{ Kind = 'This Computer'; Names = $false; List = $false; Group = $false; Ou = $false }
+        @{ Kind = 'Computer Names'; Names = $true; List = $false; Group = $false; Ou = $false }
+        @{ Kind = 'List File'; Names = $false; List = $true; Group = $false; Ou = $false }
+        @{ Kind = 'AD Group'; Names = $false; List = $false; Group = $true; Ou = $false }
+        @{ Kind = 'OU'; Names = $false; List = $false; Group = $false; Ou = $true }
     ) {
-        $s = Get-TargetControlState -Kind $Kind
-        $s.Text | Should -Be $Text
-        $s.Browse | Should -Be $Browse
-        $s.ChildOUs | Should -Be $ChildOUs
-        $s.Server | Should -Be $Server
+        Get-TargetKindName -Names $Names -List $List -Group $Group -Ou $Ou | Should -Be $Kind
     }
 
     It 'accepts this computer with no name' {
@@ -263,10 +256,17 @@ Describe 'Enable Actions gate' {
         Test-DryRunReady -IsBusy $false -TickedCount 0 | Should -BeFalse
     }
 
+    It 'turns the Repair button into a dry run with the Dry Run box ticked, and a real repair keeps the switch rule' {
+        Test-RepairButtonReady -ActionsEnabled $false -DryRun $true -IsBusy $false -TickedCount 1 | Should -BeTrue
+        Test-RepairButtonReady -ActionsEnabled $false -DryRun $false -IsBusy $false -TickedCount 1 | Should -BeFalse
+        Test-RepairButtonReady -ActionsEnabled $true -DryRun $false -IsBusy $false -TickedCount 1 | Should -BeTrue
+        Test-RepairButtonReady -ActionsEnabled $true -DryRun $true -IsBusy $true -TickedCount 1 | Should -BeFalse
+        Test-RepairButtonReady -ActionsEnabled $true -DryRun $false -IsBusy $false -TickedCount 0 | Should -BeFalse
+    }
+
     It 'starts with the switch off and does not save it' {
         $text = Get-Content -LiteralPath $script:ShellPath -Raw
         $text | Should -Match '\$script:ActionsEnabled\s*=\s*\$false'
-        $script:RealViewMeta.Keys.Count | Should -Be 2
     }
 }
 

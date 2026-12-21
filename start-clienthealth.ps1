@@ -3,10 +3,11 @@
     Main window of Client Health, a tool that checks the health of the Configuration Manager client and of Windows on many computers, and repairs the findings.
 
 .DESCRIPTION
-    Sidebar navigation across two panels (Computers, Checks). The Computers panel holds the
-    targets, the Scan, Repair, Dry Run and Export Report buttons, the filter, the matrix grid
-    (one row for each computer and one column for each check) and the findings of the selected
-    computer. The Checks panel lists the checks that the Checks folder holds.
+    One window, laid out as the proof of concept window. The left panel holds the Targets, the Credential and the Checks
+    (the list of checks with a tick box for each, All, None, Reload Folder and the number of computers at the same time). The
+    right panel holds the Scan, Repair Ticked Computers, Dry Run, Export Report and Cancel buttons, the filter, the matrix
+    (one row for each computer and one column for each check) and the findings of the selected computer. The log is a drawer
+    at the bottom of the right panel. Options and the theme switch sit at the bottom of the left panel.
 
     The scan only reads. A repair changes the computers. It runs only when Enable Actions is on,
     after a confirmation, and each repair and each dry run goes to the action log with an action
@@ -139,17 +140,18 @@ $txtThemeLabel = $window.FindName('txtThemeLabel')
 $toggleTheme   = $window.FindName('toggleTheme')
 $toggleActions = $window.FindName('toggleActions')
 
-$btnViewComputers = $window.FindName('btnViewComputers')
-$btnViewChecks    = $window.FindName('btnViewChecks')
 $btnOptions       = $window.FindName('btnOptions')
 
-$txtModuleTitle    = $window.FindName('txtModuleTitle')
-$txtModuleSubtitle = $window.FindName('txtModuleSubtitle')
-
-$viewComputers   = $window.FindName('viewComputers')
-$viewChecks      = $window.FindName('viewChecks')
-$cmbTarget       = $window.FindName('cmbTarget')
-$txtTarget       = $window.FindName('txtTarget')
+$rbLocal         = $window.FindName('rbLocal')
+$rbNames         = $window.FindName('rbNames')
+$rbList          = $window.FindName('rbList')
+$rbGroup         = $window.FindName('rbGroup')
+$rbOu            = $window.FindName('rbOu')
+$txtNames        = $window.FindName('txtNames')
+$txtList         = $window.FindName('txtList')
+$txtGroup        = $window.FindName('txtGroup')
+$txtOu           = $window.FindName('txtOu')
+$txtCred         = $window.FindName('txtCred')
 $btnBrowse       = $window.FindName('btnBrowse')
 $chkChildOUs     = $window.FindName('chkChildOUs')
 $chkDisabled     = $window.FindName('chkDisabled')
@@ -158,7 +160,7 @@ $chkAltCred      = $window.FindName('chkAltCred')
 $btnSetCred      = $window.FindName('btnSetCred')
 $btnScan         = $window.FindName('btnScan')
 $btnRepair       = $window.FindName('btnRepair')
-$btnDryRun       = $window.FindName('btnDryRun')
+$chkDryRun       = $window.FindName('chkDryRun')
 $btnExport       = $window.FindName('btnExport')
 $txtFilter       = $window.FindName('txtFilter')
 $chkOnlyFindings = $window.FindName('chkOnlyFindings')
@@ -170,12 +172,14 @@ $btnChecksAll    = $window.FindName('btnChecksAll')
 $btnChecksNone   = $window.FindName('btnChecksNone')
 $btnChecksReload = $window.FindName('btnChecksReload')
 $txtThrottle     = $window.FindName('txtThrottle')
-$gridChecks      = $window.FindName('gridChecks')
+$txtComponentSource = $window.FindName('txtComponentSource')
+$btnSourceFile   = $window.FindName('btnSourceFile')
+$btnSourceFolder = $window.FindName('btnSourceFolder')
+$chkSourceCopy   = $window.FindName('chkSourceCopy')
+$lstChecks       = $window.FindName('lstChecks')
 
-$progressOverlay  = $window.FindName('progressOverlay')
+$barProgress      = $window.FindName('barProgress')
 $btnCancelWork    = $window.FindName('btnCancelWork')
-$txtProgressTitle = $window.FindName('txtProgressTitle')
-$txtProgressStep  = $window.FindName('txtProgressStep')
 
 $lblLogOutput = $window.FindName('lblLogOutput')
 $btnOpenLog   = $window.FindName('btnOpenLog')
@@ -236,10 +240,7 @@ Install-TitleBarDragFallback -Window $window
 # === Theme (palette, sidebar, title bar, dialogs: SuiteCommon) ===
 [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Dark.Steel')
 
-$script:ViewButtons = @(
-    @{ Name = 'Computers'; Button = $btnViewComputers }
-    @{ Name = 'Checks';    Button = $btnViewChecks }
-)
+# The window has one surface and no view buttons. The saved window state keeps its ActiveView key, with the one value.
 $script:ActiveView = 'Computers'
 
 # Palette overrides for SuiteCommon: every window resource whose key starts with 'SuiteTheme.'
@@ -252,8 +253,7 @@ foreach ($key in @($window.Resources.Keys)) {
 Initialize-SuiteTheme -Window $window `
     -IsDarkGetter { [bool]$global:Prefs['DarkMode'] } `
     -ActiveViewGetter { $script:ActiveView } `
-    -ViewButtons $script:ViewButtons `
-    -OptionsButton $btnOptions `
+    -ViewButtons @() `
     -LogLabel $lblLogOutput `
     -Brushes $suiteBrushes
 
@@ -323,12 +323,23 @@ $script:BgPowerShell   = $null
 $script:BgInvokeHandle = $null
 $script:BgTimer        = $null
 $script:BgState        = $null
+$script:BgTitle        = ''
 $script:BgOnDone       = $null
 $script:BgGraveyard    = @()
 $script:StatusCellStyle = $null
 
 # The target kinds, in the order of the box.
 $script:TargetKinds = @('This Computer', 'Computer Names', 'List File', 'AD Group', 'OU')
+
+# The target kind of the choice (the radio buttons), as the name in TargetKinds.
+function Get-TargetKindName {
+    param([bool]$Names, [bool]$List, [bool]$Group, [bool]$Ou)
+    if ($Names) { return 'Computer Names' }
+    if ($List)  { return 'List File' }
+    if ($Group) { return 'AD Group' }
+    if ($Ou)    { return 'OU' }
+    return 'This Computer'
+}
 
 # The text that a result status shows in a cell of the matrix.
 $script:CellText = @{
@@ -364,18 +375,6 @@ function Get-ThrottleValue {
     $intValue = 32
     if (-not [int]::TryParse($Text.Trim(), [ref]$intValue) -or $intValue -lt 1 -or $intValue -gt 256) { return 32 }
     return $intValue
-}
-
-# What each target kind needs from the boxes: which boxes are on.
-function Get-TargetControlState {
-    param([Parameter(Mandatory)][string]$Kind)
-    return @{
-        Text     = ($Kind -ne 'This Computer')
-        Browse   = ($Kind -eq 'List File')
-        ChildOUs = ($Kind -eq 'OU')
-        Disabled = ($Kind -eq 'AD Group' -or $Kind -eq 'OU')
-        Server   = ($Kind -eq 'AD Group' -or $Kind -eq 'OU')
-    }
 }
 
 # Reads the target boxes into the arguments of Resolve-ClientHealthTarget. Returns IsValid, Message (a fixed text for
@@ -577,6 +576,18 @@ function Get-RepairSummary {
     return [pscustomobject]@{ Succeeded = ($arrBad.Count -eq 0); Summary = $strSummary; Steps = $arrStep; Detail = $arrDetail; Count = $arrRow.Count; Failed = $arrBad.Count }
 }
 
+# The warnings about the repair source in the rows of a repair or a dry run: the Component Store check writes 'Warning: ...' at the end of its
+# message when the image is of another build. Each text appears once.
+function Get-SourceWarningText {
+    param([AllowNull()][object[]]$Row)
+    $listWarning = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    foreach ($objRow in @($Row | Where-Object { $null -ne $_ })) {
+        $m = [regex]::Match([string]$objRow.Finding, 'Warning: (?<text>.+)$')
+        if ($m.Success -and -not $listWarning.Contains($m.Groups['text'].Value)) { $listWarning.Add($m.Groups['text'].Value) }
+    }
+    return $listWarning.ToArray()
+}
+
 # True when the script runs as the process of its own: started with -File, as the suite launcher does.
 function Test-ScriptOwnsProcess {
     param([AllowEmptyString()][string]$ScriptPath, [AllowNull()][string[]]$CommandLineArgs)
@@ -619,7 +630,8 @@ $tblCheck = New-Object -TypeName 'System.Data.DataTable'
 [void]$tblCheck.Columns.Add('Name', [string])
 [void]$tblCheck.Columns.Add('Description', [string])
 [void]$tblCheck.Columns.Add('Repair', [string])
-$gridChecks.ItemsSource = $tblCheck.DefaultView
+[void]$tblCheck.Columns.Add('Tip', [string])
+$lstChecks.ItemsSource = $tblCheck.DefaultView
 
 $tblMatrix = New-Object -TypeName 'System.Data.DataTable'
 $gridMatrix.ItemsSource = $tblMatrix.DefaultView
@@ -627,14 +639,29 @@ $gridMatrix.ItemsSource = $tblMatrix.DefaultView
 function Initialize-CheckList {
     # Reads the Checks folder. A check that was ticked or cleared before keeps its state.
     param([hashtable]$Keep = @{})
-    $script:AllCheck = @(Get-ClientHealthCheck -Id 'All')
-    $tblCheck.Rows.Clear()
-    foreach ($objCheck in $script:AllCheck) {
-        $boolSelected = [bool]$objCheck.Default
-        if ($Keep.ContainsKey([string]$objCheck.Id)) { $boolSelected = [bool]$Keep[[string]$objCheck.Id] }
-        [void]$tblCheck.Rows.Add($boolSelected, [string]$objCheck.Id, [string]$objCheck.Name, (Get-CheckDescriptionText -Check $objCheck), (Get-CheckRepairText -Check $objCheck))
+    $script:CheckListLoading = $true
+    try {
+        $script:AllCheck = @(Get-ClientHealthCheck -Id 'All')
+        $tblCheck.Rows.Clear()
+        foreach ($objCheck in $script:AllCheck) {
+            $boolSelected = [bool]$objCheck.Default
+            if ($Keep.ContainsKey([string]$objCheck.Id)) { $boolSelected = [bool]$Keep[[string]$objCheck.Id] }
+            $strDescription = Get-CheckDescriptionText -Check $objCheck
+            $strRepair = Get-CheckRepairText -Check $objCheck
+            [void]$tblCheck.Rows.Add($boolSelected, [string]$objCheck.Id, [string]$objCheck.Name, $strDescription, $strRepair, ('{0}{1}Repair: {2}' -f $strDescription, [Environment]::NewLine, $strRepair))
+        }
     }
+    finally { $script:CheckListLoading = $false }
+    # The matrix has one column for each ticked check (Update-Matrix is defined below, and runs only after the script has read it).
+    Update-Matrix -KeepSelection
 }
+
+# A tick in the Checks list adds or removes the column of that check in the matrix.
+$script:CheckListLoading = $false
+$tblCheck.Add_ColumnChanged({
+    param($objSource, $e)
+    if (($e.Column.ColumnName -eq 'Selected') -and -not $script:CheckListLoading -and -not $script:IsBusy) { Update-Matrix -KeepSelection }
+})
 
 # The style of a check cell: the colors by the text of the cell (the text always says the result, so the color is no more than a help).
 # The colors are light tints that keep the theme text readable on both themes. A selected cell keeps the theme highlight.
@@ -658,6 +685,8 @@ function New-StatusColumn {
     $objElementStyle.Setters.Add((New-Object -TypeName 'System.Windows.Setter' -ArgumentList @([System.Windows.FrameworkElement]::ToolTipProperty, $objTip)))
     $objColumn = New-Object -TypeName 'System.Windows.Controls.DataGridTextColumn'
     $objColumn.Header = $Header
+    # A long header wraps, so that many checks fit side by side.
+    $objColumn.HeaderTemplate = [System.Windows.Markup.XamlReader]::Parse('<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="90"/></DataTemplate>')
     $objColumn.Binding = New-Object -TypeName 'System.Windows.Data.Binding' -ArgumentList @(('[C{0}]' -f $Index))
     $objColumn.ElementStyle = $objElementStyle
     $objColumn.CellStyle = Get-StatusCellStyle
@@ -690,22 +719,33 @@ function Add-ResultRow {
 
 function Update-Matrix {
     # -KeepSelection keeps the ticks of the person. Without it, every computer with a repairable finding is ticked.
+    # The flag of a bulk change is cleared also when the build stops with an error.
+    param([switch]$KeepSelection)
+    try { Update-MatrixCore -KeepSelection:$KeepSelection }
+    finally { $script:BulkTick = $false }
+}
+
+function Update-MatrixCore {
     param([switch]$KeepSelection)
     $script:BulkTick = $true
     $hashTick = @{}
     if ($KeepSelection) { foreach ($objRow in $tblMatrix.Rows) { $hashTick[[string]$objRow['Computer']] = [bool]$objRow['Selected'] } }
     $gridMatrix.ItemsSource = $null
-    # The three fixed columns and the last column stay. The check columns between them go.
-    while ($gridMatrix.Columns.Count -gt 4) { $gridMatrix.Columns.RemoveAt(3) }
+    # The two fixed columns (Repair, Computer) and the last column (Result) stay. The check columns between them go.
+    while ($gridMatrix.Columns.Count -gt 3) { $gridMatrix.Columns.RemoveAt(2) }
     $tblMatrix.DefaultView.RowFilter = ''
     $tblMatrix.Rows.Clear()
     $tblMatrix.Columns.Clear()
     $txtDetail.Text = 'Select a computer to read its findings.'
 
     $arrRun = @($script:AllCheck | Where-Object { $script:RunCheckId -contains $_.Id })
-    $arrLine = @(ConvertTo-ClientHealthMatrix -Result $script:ResultList.ToArray() -Check $arrRun)
-    if ($arrLine.Count -eq 0) { $gridMatrix.ItemsSource = $tblMatrix.DefaultView; return }
-    $arrCheckId = @($arrLine[0].PSObject.Properties.Name | Where-Object { @('ComputerName', 'Worst') -notcontains $_ })
+    $arrLine = @()
+    if ($script:ResultList.Count -gt 0) { $arrLine = @(ConvertTo-ClientHealthMatrix -Result $script:ResultList.ToArray() -Check $arrRun) }
+    # One column for each ticked check, in the order of the Checks folder, as the matrix of the proof of concept window. The columns exist
+    # from the start and follow the ticks of the Checks list, so a scan fills them.
+    $hashTicked = @{}
+    foreach ($objRow in $tblCheck.Rows) { $hashTicked[[string]$objRow['Id']] = [bool]$objRow['Selected'] }
+    $arrCheckId = @($script:AllCheck | Where-Object { $hashTicked.ContainsKey([string]$_.Id) -and $hashTicked[[string]$_.Id] } | ForEach-Object { [string]$_.Id })
 
     [void]$tblMatrix.Columns.Add('Selected', [bool])
     [void]$tblMatrix.Columns.Add('CanRepair', [bool])
@@ -721,6 +761,7 @@ function Update-Matrix {
         if ($null -ne $objCheck) { $strHeader = [string]$objCheck.ColumnTitle }
         $gridMatrix.Columns.Insert($gridMatrix.Columns.Count - 1, (New-StatusColumn -Index $i -Header $strHeader))
     }
+    if ($arrLine.Count -eq 0) { $script:BulkTick = $false; $gridMatrix.ItemsSource = $tblMatrix.DefaultView; return }
 
     foreach ($objLine in $arrLine) {
         $strComputer = [string]$objLine.ComputerName
@@ -744,6 +785,16 @@ function Update-Matrix {
             if (@('Pass', 'On demand') -notcontains $strText) {
                 $boolFinding = $true
                 $listSearch.Add(('{0} {1} {2}' -f $objResult.Check, $strText, $objResult.Finding))
+            }
+        }
+        # A check that ran but has no column (it is unticked now) still counts for the finding of the computer.
+        foreach ($strRunId in @($arrRun | ForEach-Object { [string]$_.Id } | Where-Object { $arrCheckId -notcontains $_ })) {
+            $objHidden = $script:Latest[('{0}|{1}' -f $strComputer, $strRunId)]
+            if ($null -eq $objHidden) { continue }
+            $strHidden = Get-CellText -Status ([string]$objHidden.Status)
+            if (@('Pass', 'On demand') -notcontains $strHidden) {
+                $boolFinding = $true
+                $listSearch.Add(('{0} {1} {2}' -f $objHidden.Check, $strHidden, $objHidden.Finding))
             }
         }
         $objNew['HasFinding'] = $boolFinding
@@ -772,26 +823,29 @@ function Get-TickedComputer {
 }
 
 # === Control state ===
+# The boxes of the targets are on while the window is idle, as in the proof of concept window. A box takes its choice when it gets the focus.
 function Update-TargetControl {
-    $state = Get-TargetControlState -Kind ([string]$cmbTarget.SelectedItem)
     $idle = -not $script:IsBusy
-    $txtTarget.IsEnabled   = $idle -and $state.Text
-    $btnBrowse.IsEnabled   = $idle -and $state.Browse
-    $chkChildOUs.IsEnabled = $idle -and $state.ChildOUs
-    $chkDisabled.IsEnabled = $idle -and $state.Disabled
-    $txtServer.IsEnabled   = $idle -and $state.Server
+    foreach ($objBox in @($rbLocal, $rbNames, $rbList, $rbGroup, $rbOu, $txtNames, $txtList, $txtGroup, $txtOu, $btnBrowse, $chkChildOUs, $chkDisabled, $txtServer)) { $objBox.IsEnabled = $idle }
+}
+
+# The Repair button is on for a repair (the switch is on) or, with Dry Run ticked, for a dry run. A dry run changes nothing.
+function Test-RepairButtonReady {
+    param([bool]$ActionsEnabled, [bool]$DryRun, [bool]$IsBusy, [int]$TickedCount)
+    if ($DryRun) { return (Test-DryRunReady -IsBusy $IsBusy -TickedCount $TickedCount) }
+    return (Test-RepairReady -ActionsEnabled $ActionsEnabled -IsBusy $IsBusy -TickedCount $TickedCount)
 }
 
 function Update-ControlState {
     $idle = -not $script:IsBusy
     $intTicked = @(Get-TickedComputer).Count
-    $cmbTarget.IsEnabled   = $idle
     $chkAltCred.IsEnabled  = $idle
     $btnSetCred.IsEnabled  = $idle -and [bool]$chkAltCred.IsChecked
     Update-TargetControl
     $btnScan.IsEnabled     = $idle
-    $btnRepair.IsEnabled   = Test-RepairReady -ActionsEnabled $script:ActionsEnabled -IsBusy $script:IsBusy -TickedCount $intTicked
-    $btnDryRun.IsEnabled   = Test-DryRunReady -IsBusy $script:IsBusy -TickedCount $intTicked
+    $chkDryRun.IsEnabled   = $idle
+    $btnRepair.IsEnabled   = Test-RepairButtonReady -ActionsEnabled $script:ActionsEnabled -DryRun ([bool]$chkDryRun.IsChecked) -IsBusy $script:IsBusy -TickedCount $intTicked
+    $btnCancelWork.IsEnabled = [bool]($script:IsBusy -and $script:BgState -and -not [bool]$script:BgState['Cancel'])
     $btnExport.IsEnabled   = $idle -and $script:ResultList.Count -gt 0
     $txtFilter.IsEnabled   = $idle
     $chkOnlyFindings.IsEnabled = $idle
@@ -801,35 +855,17 @@ function Update-ControlState {
     $btnChecksNone.IsEnabled   = $idle
     $btnChecksReload.IsEnabled = $idle
     $txtThrottle.IsEnabled     = $idle
+    $txtComponentSource.IsEnabled = $idle
+    $btnSourceFile.IsEnabled   = $idle
+    $btnSourceFolder.IsEnabled = $idle
+    $chkSourceCopy.IsEnabled   = $idle
+    $lstChecks.IsEnabled       = $idle
     $toggleActions.IsEnabled   = $idle
 }
 
 # A tick in the matrix changes the Repair and Dry Run buttons.
 $script:BulkTick = $false
 $tblMatrix.Add_ColumnChanged({ param($s, $e) if (($e.Column.ColumnName -eq 'Selected') -and -not $script:BulkTick) { Update-ControlState } })
-
-# === View switching ===
-$script:ViewMeta = @{
-    'Computers' = @{ Title = 'Computers'; Subtitle = 'Choose the computers, then select Scan. A scan only reads. Tick the computers to repair.' }
-    'Checks'    = @{ Title = 'Checks';    Subtitle = 'The checks of the Checks folder. A scan runs the ticked checks. Each row says what the repair does.' }
-}
-function Set-ActiveView {
-    param([Parameter(Mandatory)][ValidateSet('Computers', 'Checks')][string]$View)
-    $script:ActiveView = $View
-    $vis = [System.Windows.Visibility]::Visible
-    $hid = [System.Windows.Visibility]::Collapsed
-    $viewComputers.Visibility = if ($View -eq 'Computers') { $vis } else { $hid }
-    $viewChecks.Visibility    = if ($View -eq 'Checks')    { $vis } else { $hid }
-    $meta = $script:ViewMeta[$View]
-    if ($meta) {
-        $txtModuleTitle.Text    = $meta.Title
-        $txtModuleSubtitle.Text = $meta.Subtitle
-    }
-    Update-SidebarButtonTheme
-    Update-StatusBarSummary
-}
-$btnViewComputers.Add_Click({ Set-ActiveView -View 'Computers' })
-$btnViewChecks.Add_Click({    Set-ActiveView -View 'Checks' })
 
 function Update-StatusBarSummary {
     $parts = @()
@@ -876,11 +912,11 @@ function Start-BackgroundWork {
     $script:BgOnDone = $OnDone
     $script:IsBusy = $true
     Update-ControlState
-    $txtProgressTitle.Text = $Title
-    $txtProgressStep.Text  = $Step
+    $script:BgTitle = $Title
+    $barProgress.Visibility = [System.Windows.Visibility]::Visible
+    $barProgress.IsIndeterminate = $true
     $btnCancelWork.IsEnabled = $true
-    $progressOverlay.Visibility = [System.Windows.Visibility]::Visible
-    Set-StatusText ($Title + '...')
+    Set-StatusText ('{0}... {1}' -f $Title, $Step)
 
     $script:BgPowerShell = [powershell]::Create()
     $script:BgPowerShell.Runspace = $script:BgRunspace
@@ -889,14 +925,15 @@ function Start-BackgroundWork {
     $script:BgTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:BgTimer.Interval = [TimeSpan]::FromMilliseconds(150)
     $script:BgTimer.Add_Tick({
-        if ($script:BgState) { $current = [string]$script:BgState.Step; if ($txtProgressStep.Text -ne $current) { $txtProgressStep.Text = $current } }
+        if ($script:BgState -and -not $script:BgState.Done -and -not [bool]$script:BgState['Cancel']) { Set-StatusText ('{0}... {1}' -f $script:BgTitle, [string]$script:BgState.Step) }
         if ($script:BgState -and $script:BgState.Done) {
             $script:BgTimer.Stop()
             try { [void]$script:BgPowerShell.EndInvoke($script:BgInvokeHandle) } catch { $null = $_ }
             try { $script:BgPowerShell.Dispose() } catch { $null = $_ }
             $script:BgPowerShell   = $null
             $script:BgInvokeHandle = $null
-            $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
+            $barProgress.IsIndeterminate = $false
+            $barProgress.Visibility = [System.Windows.Visibility]::Hidden
             $script:IsBusy = $false
             Update-ControlState
             & $script:BgOnDone $script:BgState
@@ -913,9 +950,8 @@ function Invoke-CancelWork {
     if (-not $script:IsBusy -or -not $script:BgState) { return }
     $script:BgState['Cancel'] = $true
     $btnCancelWork.IsEnabled = $false
-    $txtProgressStep.Text = 'Stopping. The checks that run now finish first.'
     Add-LogLine 'Cancel requested. The run stops before the next check. A check that runs now finishes.'
-    Set-StatusText 'Cancel requested. The run stops before the next check.'
+    Set-StatusText 'Cancel requested. The run stops before the next check. A check that runs now finishes first.'
 }
 $btnCancelWork.Add_Click({ Invoke-CancelWork })
 
@@ -948,7 +984,55 @@ $script:WorkScript = {
             $arrCheck = @($arrAllCheck | Where-Object { $A.CheckId -contains $_.Id })
             foreach ($objRow in @(Invoke-ClientHealthScan -ComputerName $arrTarget -Check $arrCheck @hashRun)) { $listOut.Add($objRow) }
         } else {
-            $arrRepair = @(Invoke-ClientHealthRepair -Result $A.Rows -Check $arrAllCheck @hashRun -WhatIf:$A.WhatIf -Confirm:$false)
+            $arrRepair = @()
+            $hashSource = $A.Source
+            $arrStoreRow = @($A.Rows | Where-Object { $_.CheckId -eq 'ComponentStore' })
+            $arrOtherRow = @($A.Rows | Where-Object { $_.CheckId -ne 'ComponentStore' })
+            if ($hashSource -and $hashSource.Source -and $arrStoreRow.Count -gt 0) {
+                # The source belongs to the Component Store check only. A source on this computer goes to each target first. A dry run
+                # copies nothing, because a dry run changes nothing.
+                $hashGroup = @{}
+                $State['SourceCopied'] = [System.Collections.ArrayList]::Synchronized((New-Object -TypeName 'System.Collections.ArrayList'))
+                try {
+                    if ($hashSource.Copy -and -not $A.WhatIf) {
+                        $arrTargetName = @($arrStoreRow | Where-Object { -not $_.Local } | ForEach-Object { $_.ComputerName } | Select-Object -Unique)
+                        $hashCopy = Copy-ClientHealthSource -Source $hashSource.Source -ComputerName $arrTargetName -Credential $A.Credential -FolderName $hashSource.FolderName -State $State
+                        foreach ($objRow in $arrStoreRow) {
+                            $strKey = ([string]$objRow.ComputerName).ToLowerInvariant()
+                            $strPath = $hashSource.Source
+                            if (-not $objRow.Local) { $strPath = [string]$hashCopy.Path[$strKey] }
+                            if (-not $strPath) {
+                                $strWhy = [string]$hashCopy.Failed[$strKey]
+                                if (-not $strWhy) { $strWhy = 'No copy was made.' }
+                                $objCheck = $arrAllCheck | Where-Object { $_.Id -eq 'ComponentStore' } | Select-Object -First 1
+                                $arrRepair += @(New-ClientHealthResult -ComputerName $objRow.ComputerName -Check $objCheck -Mode 'Repair' -Status 'NotRun' -ExitCode 3 -Finding 'The source was not copied to this computer. The log file has the reason.' -Reason $strWhy -Local $objRow.Local)
+                                continue
+                            }
+                            if (-not $hashGroup.ContainsKey($strPath)) { $hashGroup[$strPath] = New-Object -TypeName 'System.Collections.Generic.List[object]' }
+                            $hashGroup[$strPath].Add($objRow)
+                        }
+                    } else {
+                        $strPath = $hashSource.Source
+                        if ($A.WhatIf -and $hashSource.Copy) { $strPath = '' }
+                        $hashGroup[$strPath] = New-Object -TypeName 'System.Collections.Generic.List[object]'
+                        foreach ($objRow in $arrStoreRow) { $hashGroup[$strPath].Add($objRow) }
+                    }
+                    foreach ($strPath in @($hashGroup.Keys)) {
+                        $hashStoreRun = @{} + $hashRun
+                        if ($strPath) { $hashStoreRun['CheckParameter'] = @{ ComponentStore = @{ Source = $strPath } } }
+                        $arrRepair += @(Invoke-ClientHealthRepair -Result @($hashGroup[$strPath]) -Check $arrAllCheck @hashStoreRun -WhatIf:$A.WhatIf -Confirm:$false)
+                    }
+                } finally {
+                    $arrCopied = @($State['SourceCopied'])
+                    if ($arrCopied.Count -gt 0) {
+                        $hashLeft = Remove-ClientHealthSource -ComputerName $arrCopied -Credential $A.Credential -State $State
+                        if ($hashLeft.Count -gt 0) { $State['SourceLeft'] = @($hashLeft.Keys) }
+                    }
+                }
+                if ($arrOtherRow.Count -gt 0) { $arrRepair += @(Invoke-ClientHealthRepair -Result $arrOtherRow -Check $arrAllCheck @hashRun -WhatIf:$A.WhatIf -Confirm:$false) }
+            } else {
+                $arrRepair = @(Invoke-ClientHealthRepair -Result $A.Rows -Check $arrAllCheck @hashRun -WhatIf:$A.WhatIf -Confirm:$false)
+            }
             foreach ($objRow in $arrRepair) { $listOut.Add($objRow) }
             if ((-not $A.WhatIf) -and $arrRepair.Count -gt 0 -and -not [bool]$State['Cancel']) {
                 # The check after the repair replaces the rows of the repaired checks on the computers that are not this one.
@@ -982,7 +1066,9 @@ function Get-RunFailureText {
 
 function Invoke-Scan {
     if ($script:IsBusy) { return }
-    $setting = Get-TargetSetting -Kind ([string]$cmbTarget.SelectedItem) -Text ([string]$txtTarget.Text) -Server ([string]$txtServer.Text) `
+    $strKind = Get-TargetKindName -Names ([bool]$rbNames.IsChecked) -List ([bool]$rbList.IsChecked) -Group ([bool]$rbGroup.IsChecked) -Ou ([bool]$rbOu.IsChecked)
+    $strText = switch ($strKind) { 'Computer Names' { [string]$txtNames.Text } 'List File' { [string]$txtList.Text } 'AD Group' { [string]$txtGroup.Text } 'OU' { [string]$txtOu.Text } default { '' } }
+    $setting = Get-TargetSetting -Kind $strKind -Text $strText -Server ([string]$txtServer.Text) `
         -IncludeDisabled ([bool]$chkDisabled.IsChecked) -ChildOUs ([bool]$chkChildOUs.IsChecked) -UseAlternate ([bool]$chkAltCred.IsChecked) -Credential $script:Credential
     if (-not $setting.IsValid) {
         Add-LogLine ('Scan: {0}' -f $setting.Message)
@@ -993,8 +1079,8 @@ function Invoke-Scan {
     $arrCheckId = @($tblCheck.Rows | Where-Object { [bool]$_['Selected'] } | ForEach-Object { [string]$_['Id'] })
     if ($arrCheckId.Count -eq 0) {
         Add-LogLine 'Scan: no check is ticked.'
-        Set-StatusText 'Tick one or more checks in the Checks panel.'
-        [void](Show-ThemedMessage -Owner $window -Title 'Checks' -Message 'Tick one or more checks in the Checks panel.' -Icon Warn)
+        Set-StatusText 'Tick one or more checks in the Checks list.'
+        [void](Show-ThemedMessage -Owner $window -Title 'Checks' -Message 'Tick one or more checks in the Checks list.' -Icon Warn)
         return
     }
     $intThrottle = Get-ThrottleValue -Text ([string]$txtThrottle.Text)
@@ -1055,10 +1141,17 @@ function Write-ActionResult {
 
 function Invoke-Repair {
     param([switch]$DryRun)
+    # The Dry Run box turns the Repair button into a dry run.
+    if ([bool]$chkDryRun.IsChecked) { $DryRun = [switch]$true }
     $intTicked = @(Get-TickedComputer).Count
     if ($DryRun) { if (-not (Test-DryRunReady -IsBusy $script:IsBusy -TickedCount $intTicked)) { return } }
     elseif (-not (Test-RepairReady -ActionsEnabled $script:ActionsEnabled -IsBusy $script:IsBusy -TickedCount $intTicked)) { return }
     [void]$gridMatrix.CommitEdit()
+    if ([bool]$chkAltCred.IsChecked -and ($null -eq $script:Credential)) {
+        Set-StatusText 'Set the credential, or clear the box for an alternate credential.'
+        [void](Show-ThemedMessage -Owner $window -Title 'Credential' -Message 'The box for an alternate credential is ticked, but no credential is set. Set the credential, or clear the box.' -Icon Warn)
+        return
+    }
     $arrComputer = @(Get-TickedComputer)
     $arrRow = @($arrComputer | ForEach-Object { Get-RepairRow -Computer $_ })
     if ($arrRow.Count -eq 0) {
@@ -1070,6 +1163,24 @@ function Invoke-Repair {
         $objCheck = $script:AllCheck | Where-Object { $_.Name -eq $objGroup.Name } | Select-Object -First 1
         $strFix = $(if ($null -ne $objCheck) { [string]$objCheck.RepairDescription } else { '' })
         $listLine.Add(('{0} on {1}: {2}' -f $objGroup.Name, (Get-ClientHealthCountText -Count $objGroup.Count -Noun 'computer'), $strFix))
+    }
+    # The repair source of the Component Store check (the box in the Checks group). It matters only when a ticked computer has that finding.
+    $hashSource = $null
+    if (@($arrRow | Where-Object { $_.CheckId -eq 'ComponentStore' }).Count -gt 0) {
+        $source = Get-ClientHealthSourceSetting -Path ([string]$txtComponentSource.Text) -CopyFromThisComputer ([bool]$chkSourceCopy.IsChecked)
+        if (-not $source.IsValid) {
+            Add-LogLine ('Repair: {0}' -f $source.Message)
+            Set-StatusText $source.Message
+            [void](Show-ThemedMessage -Owner $window -Title 'Component Store Repair Source' -Message $source.Message -Icon Warn)
+            return
+        }
+        if ($source.Source) {
+            $hashSource = @{ Source = $source.Source; Copy = [bool]$source.Copy; FolderName = ('ClientHealthSource-{0}' -f [System.Guid]::NewGuid().ToString('N').Substring(0, 8)) }
+            if ($source.Copy -and $DryRun) { $strSourceLine = ('Repair source: {0}. A dry run does not copy it.' -f $source.Source) }
+            elseif ($source.Copy) { $strSourceLine = ('Repair source: {0}. The app copies it to each target first and removes the copy after the run.' -f $source.Source) }
+            else { $strSourceLine = ('Repair source: {0}, on each target.' -f $source.Source) }
+            $listLine.Add($strSourceLine)
+        }
     }
     $boolDry = [bool]$DryRun
     if (-not $boolDry) {
@@ -1087,7 +1198,7 @@ function Invoke-Repair {
     $script:WorkKind = 'Repair'
     $objCredential = $(if ([bool]$chkAltCred.IsChecked) { $script:Credential } else { $null })
     Start-BackgroundWork -Title $(if ($boolDry) { 'Dry Run' } else { 'Repairing' }) -Step 'Starting.' -Work $script:WorkScript `
-        -Arguments @{ Kind = 'Repair'; Site = (Get-ChSiteArgument); Rows = $arrRow; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
+        -Arguments @{ Kind = 'Repair'; Site = (Get-ChSiteArgument); Rows = $arrRow; Source = $hashSource; WhatIf = $boolDry; Credential = $objCredential; ThrottleLimit = $intThrottle } `
         -OnDone {
             param($State)
             $run = $script:ActionRun
@@ -1098,6 +1209,7 @@ function Invoke-Repair {
             Update-Filter
             Update-ControlState
             Update-StatusBarSummary
+            if ($State.SourceLeft) { Add-LogLine ('The copy of the source stays on {0}. Remove the folder ClientHealthSource-* below the Windows folder.' -f (@($State.SourceLeft) -join ', ')) }
             if ($State.ErrorMsg) {
                 Write-ErrorLog ('Repair failed: {0}' -f $State.ErrorMsg)
                 $recFail = New-ActionRecord -Action 'Repair' -Computer $run.ComputerName -DryRun $run.DryRun -Outcome 'FAILED' -ActionId $run.ActionId -Summary 'The run stopped. The log file has the reason.' -Detail @([string]$State.ErrorMsg)
@@ -1106,14 +1218,18 @@ function Invoke-Repair {
                 return
             }
             $sum = Get-RepairSummary -Row @($State.Result) -DryRun $run.DryRun
+            $arrWarning = @(Get-SourceWarningText -Row @($State.Result))
+            foreach ($strWarning in $arrWarning) { Add-LogLine ('Warning: {0}' -f $strWarning) }
             $recEnd = New-ActionRecord -Action 'Repair' -Computer $run.ComputerName -DryRun $run.DryRun -Outcome $(if ($sum.Succeeded) { 'OK' } else { 'FAILED' }) -ActionId $run.ActionId -Summary $sum.Summary -Step $sum.Steps -Detail $sum.Detail
             Write-ActionResult -Record $recEnd
             $strTitle = $(if ($run.DryRun) { 'Dry Run Result' } else { 'Repair Result' })
-            Show-ActionResultNotice -Title $strTitle -Message ('{0} Action ID {1}.' -f $sum.Summary, $run.ActionId) -Icon $(if ($sum.Succeeded) { 'Info' } else { 'Error' })
+            $strNotice = ('{0} Action ID {1}.' -f $sum.Summary, $run.ActionId)
+            if ($arrWarning.Count -gt 0) { $strNotice = ('{0} Warning: {1}' -f $strNotice, ($arrWarning -join ' ')) }
+            Show-ActionResultNotice -Title $strTitle -Message $strNotice -Icon $(if ($sum.Succeeded -and $arrWarning.Count -eq 0) { 'Info' } else { 'Error' })
         }
 }
 $btnRepair.Add_Click({ Invoke-Repair })
-$btnDryRun.Add_Click({ Invoke-Repair -DryRun })
+$chkDryRun.Add_Click({ Update-ControlState })
 $btnScan.Add_Click({ Invoke-Scan })
 
 # === Export ===
@@ -1142,23 +1258,38 @@ function Invoke-Export {
 $btnExport.Add_Click({ Invoke-Export })
 
 # === Events of the Computers panel and the Checks panel ===
-$cmbTarget.ItemsSource = $script:TargetKinds
-$cmbTarget.SelectedIndex = 0
-$cmbTarget.Add_SelectionChanged({ Update-TargetControl })
+# A box takes its choice when it gets the focus, as in the proof of concept window.
+$txtNames.Add_GotFocus({ $rbNames.IsChecked = $true })
+$txtList.Add_GotFocus({ $rbList.IsChecked = $true })
+$txtGroup.Add_GotFocus({ $rbGroup.IsChecked = $true })
+$txtOu.Add_GotFocus({ $rbOu.IsChecked = $true })
 
 $chkAltCred.Add_Click({
     $btnSetCred.IsEnabled = [bool]$chkAltCred.IsChecked
-    if (-not [bool]$chkAltCred.IsChecked) { $script:Credential = $null; Add-LogLine 'Alternate credential cleared.' }
+    if (-not [bool]$chkAltCred.IsChecked) { $script:Credential = $null; $txtCred.Text = 'Current Account'; Add-LogLine 'Alternate credential cleared.' }
 })
 $btnSetCred.Add_Click({
     # The credential stays in memory. The tool never writes it to a file.
     try { $objNew = Get-Credential -Message 'Alternate credential for WinRM and the AD search' } catch { $objNew = $null }
-    if ($null -ne $objNew) { $script:Credential = $objNew; Add-LogLine ('Alternate credential set for {0}. It stays in memory only.' -f $objNew.UserName) }
+    if ($null -ne $objNew) { $script:Credential = $objNew; $txtCred.Text = [string]$objNew.UserName; Add-LogLine ('Alternate credential set for {0}. It stays in memory only.' -f $objNew.UserName) }
 })
 $btnBrowse.Add_Click({
     $dlgOpen = New-Object -TypeName 'Microsoft.Win32.OpenFileDialog'
     $dlgOpen.Filter = 'Computer Lists (*.txt;*.csv)|*.txt;*.csv|All Files (*.*)|*.*'
-    if ($dlgOpen.ShowDialog($window)) { $cmbTarget.SelectedItem = 'List File'; $txtTarget.Text = $dlgOpen.FileName }
+    if ($dlgOpen.ShowDialog($window)) { $rbList.IsChecked = $true; $txtList.Text = $dlgOpen.FileName }
+})
+$btnSourceFile.Add_Click({
+    $dlgOpen = New-Object -TypeName 'Microsoft.Win32.OpenFileDialog'
+    $dlgOpen.Filter = 'Windows Images (*.iso;*.wim;*.esd)|*.iso;*.wim;*.esd|All Files (*.*)|*.*'
+    if ($dlgOpen.ShowDialog($window)) { $txtComponentSource.Text = $dlgOpen.FileName; $chkSourceCopy.IsChecked = $true }
+})
+$btnSourceFolder.Add_Click({
+    $dlgFolder = New-Object -TypeName 'System.Windows.Forms.FolderBrowserDialog'
+    try {
+        $dlgFolder.Description = 'Choose the folder with the repair source, for example an extracted ISO.'
+        if ($dlgFolder.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $txtComponentSource.Text = $dlgFolder.SelectedPath; $chkSourceCopy.IsChecked = $true }
+    }
+    finally { $dlgFolder.Dispose() }
 })
 $txtFilter.Add_TextChanged({ Update-Filter })
 $chkOnlyFindings.Add_Click({ Update-Filter })
@@ -1174,8 +1305,16 @@ $btnClearTicks.Add_Click({
 })
 $gridMatrix.Add_SelectionChanged({ Update-Detail })
 
-$btnChecksAll.Add_Click({ foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $true } })
-$btnChecksNone.Add_Click({ foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $false } })
+$btnChecksAll.Add_Click({
+    $script:CheckListLoading = $true
+    try { foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $true } } finally { $script:CheckListLoading = $false }
+    Update-Matrix -KeepSelection
+})
+$btnChecksNone.Add_Click({
+    $script:CheckListLoading = $true
+    try { foreach ($objRow in $tblCheck.Rows) { $objRow['Selected'] = $false } } finally { $script:CheckListLoading = $false }
+    Update-Matrix -KeepSelection
+})
 $btnChecksReload.Add_Click({
     $hashKeep = @{}
     foreach ($objRow in $tblCheck.Rows) { $hashKeep[[string]$objRow['Id']] = [bool]$objRow['Selected'] }
@@ -1927,10 +2066,10 @@ $txtThrottle.Text = [string](Get-ThrottleValue -Text ([string]$global:Prefs['Thr
 $txtServer.Text = [string]$global:Prefs['Server']
 # The values that the caller passed (Invoke-ClientHealth.ps1 -Gui) fill the target box. The last one wins.
 if ($PSBoundParameters.ContainsKey('Server'))           { $txtServer.Text = $Server }
-if ($PSBoundParameters.ContainsKey('ComputerName'))     { $cmbTarget.SelectedItem = 'Computer Names'; $txtTarget.Text = (@($ComputerName) -join ', ') }
-if ($PSBoundParameters.ContainsKey('ComputerListPath')) { $cmbTarget.SelectedItem = 'List File';      $txtTarget.Text = $ComputerListPath }
-if ($PSBoundParameters.ContainsKey('ADGroup'))          { $cmbTarget.SelectedItem = 'AD Group';       $txtTarget.Text = $ADGroup }
-if ($PSBoundParameters.ContainsKey('SearchBase'))       { $cmbTarget.SelectedItem = 'OU';             $txtTarget.Text = $SearchBase }
+if ($PSBoundParameters.ContainsKey('ComputerName'))     { $rbNames.IsChecked = $true; $txtNames.Text = (@($ComputerName) -join ', ') }
+if ($PSBoundParameters.ContainsKey('ComputerListPath')) { $rbList.IsChecked  = $true; $txtList.Text  = $ComputerListPath }
+if ($PSBoundParameters.ContainsKey('ADGroup'))          { $rbGroup.IsChecked = $true; $txtGroup.Text = $ADGroup }
+if ($PSBoundParameters.ContainsKey('SearchBase'))       { $rbOu.IsChecked    = $true; $txtOu.Text    = $SearchBase }
 Initialize-CheckList
 
 # A scan or a repair that is still open when the window closes needs a confirmation. The tool does not stop a repair: it stops
@@ -1947,9 +2086,14 @@ $window.Add_Closing({
     if ($script:ActionRun) {
         # The end of this script decides whether the process needs an explicit exit (see the end of this script).
         $script:ClosedWithOpenRun = $true
+        $arrCloseDetail = @()
+        if ($script:BgState -and $script:BgState['SourceCopied'] -and (@($script:BgState['SourceCopied']).Count -gt 0)) {
+            $arrCloseDetail = @(('A copy of the repair source can stay below the Windows folder on {0}, in a folder named ClientHealthSource-*.' -f (@($script:BgState['SourceCopied']) -join ', ')))
+        }
         try {
             $recClosed = New-ActionRecord -Action 'Repair' -Computer ([string]$script:ActionRun.ComputerName) -DryRun ([bool]$script:ActionRun.DryRun) -Outcome 'CLOSED' -ActionId ([string]$script:ActionRun.ActionId) `
-                -Summary 'The window closed while this run was open. The tool stopped waiting for it. The run can stop before it is complete. The result is not known.' -Step @(('The run started at {0}.' -f $script:ActionRun.StartedAt))
+                -Summary 'The window closed while this run was open. The tool stopped waiting for it. The run can stop before it is complete. The result is not known.' -Step @(('The run started at {0}.' -f $script:ActionRun.StartedAt)) `
+                -Detail $arrCloseDetail
             $null = Write-ActionLog -Path $script:ActionLogPath -Record $recClosed
             Write-Log -Message 'Window closed with one open repair. Wrote one CLOSED line to the action log.' -Quiet
         }
@@ -1967,10 +2111,7 @@ $window.Add_Loaded({
     catch { Write-ErrorLog ('The footer was not set up: {0}' -f $_.Exception.Message) }
     # The first start, with no saved window state, opens maximized: the design size is a 1080p work area.
     if (-not (Test-Path -LiteralPath $global:WindowStatePath)) { $window.WindowState = [System.Windows.WindowState]::Maximized }
-    Restore-WindowState -Window $window -Path $global:WindowStatePath -OnStateLoaded {
-        param($s)
-        if ($s.ActiveView -in @('Computers', 'Checks')) { Set-ActiveView -View ([string]$s.ActiveView) }
-    }
+    Restore-WindowState -Window $window -Path $global:WindowStatePath
     $isDark = [bool]$global:Prefs['DarkMode']
     if (-not $isDark) { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Light.Blue') }
     Update-TitleBarBrushes
