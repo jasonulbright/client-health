@@ -9,5 +9,5 @@
     DetectsProblems = $true
     CheckParameters = @{ WhatIf = $true }
     RepairParameters = @{}
-    RepairDescription = 'Run DISM /RestoreHealth, then sfc /scannow. Set a source with -CheckParameter.'
+    RepairDescription = 'Run DISM /RestoreHealth, then sfc /scannow. Set a source in the repair source box, or with -CheckParameter on the command line.'
 }

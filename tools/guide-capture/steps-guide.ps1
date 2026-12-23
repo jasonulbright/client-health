@@ -6,9 +6,12 @@ $win = Start-App 'start-clienthealth.ps1' 'Client Health'
 Maximize-Win $win
 $win = Find-Top 'Client Health' 10
 function Wait-Idle { Start-Sleep -Seconds 3; $null = Wait-Until { (Get-El $win 'btnScan').Current.IsEnabled } 900; Start-Sleep -Seconds 1 }
-function Show-View([string]$Button) { Invoke-El (Get-El $win $Button); Start-Sleep -Milliseconds 600 }
 function Close-Message($Box) { Invoke-El (Get-El $Box 'btnPrimary'); Start-Sleep -Milliseconds 500 }
-function Select-Target([string]$Item) { Expand-El (Get-El $win 'cmbTarget'); Start-Sleep -Milliseconds 400; Click-El (Find-Role $win 'ListItem' $Item); Start-Sleep -Milliseconds 600 }
+# The radio buttons of the Targets group: rbLocal, rbNames, rbList, rbGroup and rbOu.
+function Select-Target([string]$Radio) { Select-El (Get-El $win $Radio); Start-Sleep -Milliseconds 600 }
+# A dry run: tick Dry Run (WhatIf), press Repair Ticked Computers and choose Dry Run in the confirmation. It never chooses Run.
+function Set-DryRunBox([bool]$On) { $box = Get-El $win 'chkDryRun'; $state = $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState; if (($state -eq [System.Windows.Automation.ToggleState]::On) -ne $On) { Toggle-El $box; Start-Sleep -Milliseconds 300 } }
+function Start-DryRun { Set-DryRunBox $true; Invoke-El (Get-El $win 'btnRepair'); $script:DryDialog = Find-Top 'Confirm Action' 15; Invoke-El (Get-El $script:DryDialog 'btnActionDryRun') }
 function Get-MatrixRows { @((Get-El $win 'gridMatrix').FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::DataItem)))) }
 # Selects the first row whose findings text is not 'Every check passed.' and logs the text (DATA lines) for the guide.
 function Select-FindingRow {
@@ -41,12 +44,11 @@ if ($selectedSections.Count -and 'first run' -notin $selectedSections -and 'opti
 }
 Section 'first run' {
     Shot $win 'start-first-run'
-    Extra 'scan button' { Sample-El (Get-El $win 'btnScan') 'scan button normal'; Sample-El (Get-El $win 'btnViewComputers') 'sidebar button normal' }
-    Expand-El (Get-El $win 'cmbTarget'); Start-Sleep -Milliseconds 500; Shot $win 'targets-type-list' -Hover
-    Click-El (Find-Role $win 'ListItem' 'Computer Names'); Start-Sleep -Milliseconds 600
+    Extra 'scan button' { Sample-El (Get-El $win 'btnScan') 'scan button normal'; Sample-El (Get-El $win 'btnRepair') 'repair button normal' }
+    Select-Target 'rbNames'; Shot $win 'targets-type-list' -Hover
     Invoke-El (Get-El $win 'btnScan'); Start-Sleep -Seconds 1
     $m = Find-Message 'Targets'; Shot $m 'targets-no-names'; Close-Message $m
-    Select-Target 'This Computer'
+    Select-Target 'rbLocal'
 }
 Section 'options' {
     Invoke-El (Get-El $win 'btnOptions'); $d = Find-Top 'Options' 10
@@ -59,8 +61,8 @@ Section 'options' {
     Invoke-El (Get-El $d 'btnOk'); Start-Sleep -Milliseconds 800
 }
 Section 'scan' {
-    Select-Target 'Computer Names'
-    Set-Text (Get-El $win 'txtTarget') ($Capture.Device + ', ' + $Capture.SecondDevice); Start-Sleep -Milliseconds 400
+    Select-Target 'rbNames'
+    Set-Text (Get-El $win 'txtNames') ($Capture.Device + ', ' + $Capture.SecondDevice); Start-Sleep -Milliseconds 400
     Shot $win 'targets-computer-names'
     Invoke-El (Get-El $win 'btnScan'); Start-Sleep -Seconds 4; Shot $win 'scan-running' -Now
     Wait-Idle
@@ -75,8 +77,8 @@ Section 'scan' {
     $null = Select-FindingRow
 }
 Section 'checks' {
-    Show-View 'btnViewChecks'; Shot $win 'checks-view'
-    Show-View 'btnViewComputers'
+    # The checks list is on the main window, beside the matrix.
+    Shot $win 'checks-view'
 }
 Section 'export' {
     New-Item -ItemType Directory -Path (Join-Path $appDir 'data\report') -Force | Out-Null
@@ -94,8 +96,7 @@ Section 'actions' {
     Shot $dlg 'repair-confirm-dialog'
     Invoke-El (Get-El $dlg 'btnActionCancel'); Start-Sleep -Milliseconds 800
     # A dry run from the confirmation dialog: it chooses Dry Run, never Run.
-    Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm Action' 15
-    Invoke-El (Get-El $dlg 'btnActionDryRun'); Start-Sleep -Seconds 3
+    Start-DryRun; Start-Sleep -Seconds 3
     $null = Wait-Until { @(Find-All 'Dry Run Result').Count -gt 0 } 900
     $res = Find-Top 'Dry Run Result' 15; Start-Sleep -Milliseconds 600; Shot $res 'dry-run-result'
     Log ('DATA notice: ' + (Get-ElText (Get-El $res 'txtMsg')))
@@ -104,7 +105,7 @@ Section 'actions' {
     Shot $win 'dry-run-matrix'
     # The close warning: close the window right after a dry run starts, then choose Wait.
     $closeButton = Get-El $win 'Close'
-    Invoke-El (Get-El $win 'btnDryRun'); Start-Sleep -Milliseconds 300
+    Start-DryRun; Start-Sleep -Milliseconds 300
     Invoke-El $closeButton
     $warn = Find-Top 'Work Still Running' 15
     $null = Wait-Until { @(Find-All 'Dry Run Result').Count -gt 0 } 5
@@ -116,16 +117,17 @@ Section 'actions' {
 Section 'light' {
     Toggle-El (Get-El $win 'toggleTheme'); Start-Sleep -Seconds 1
     $null = Select-FindingRow; Hide-LogTail; Shot $win 'computers-light'
-    Extra 'scan button' { Sample-El (Get-El $win 'btnScan') 'scan button normal (light)'; Sample-El (Get-El $win 'btnViewComputers') 'sidebar button normal (light)' }
-    Show-View 'btnViewChecks'; Hide-LogTail; Shot $win 'checks-light'
-    Show-View 'btnViewComputers'
+    Extra 'scan button' { Sample-El (Get-El $win 'btnScan') 'scan button normal (light)'; Sample-El (Get-El $win 'btnRepair') 'repair button normal (light)' }
+    Hide-LogTail; Shot $win 'checks-light'
     Invoke-El (Get-El $win 'btnOptions'); $d = Find-Top 'Options' 10; Shot $d 'options-light'; Invoke-El (Get-El $d 'btnCancel'); Start-Sleep -Milliseconds 800
+    Set-DryRunBox $false
     Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm Action' 15; Shot $dlg 'repair-confirm-light'; Invoke-El (Get-El $dlg 'btnActionCancel'); Start-Sleep -Milliseconds 800
     Toggle-El (Get-El $win 'toggleTheme'); Start-Sleep -Seconds 1
 }
 Section 'offline' {
     Toggle-El (Get-El $win 'toggleActions'); Start-Sleep -Milliseconds 600
-    Set-Text (Get-El $win 'txtTarget') $Capture.UnreachableDevice; Start-Sleep -Milliseconds 400
+    Select-Target 'rbNames'
+    Set-Text (Get-El $win 'txtNames') $Capture.UnreachableDevice; Start-Sleep -Milliseconds 400
     Invoke-El (Get-El $win 'btnScan'); Wait-Idle
     $null = Select-FindingRow; Hide-LogTail
     Write-DetailLog

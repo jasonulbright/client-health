@@ -14,7 +14,7 @@ BeforeAll {
     $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
     $wanted = 'Get-ChPreferences', 'Save-ChPreferences', 'ConvertTo-TitleCaseText', 'Get-CellText', 'ConvertTo-ComputerNameList',
         'Get-ThrottleValue', 'Get-TargetKindName', 'Get-TargetSetting', 'Get-FilterExpression', 'Get-DetailText',
-        'Get-CheckRepairText', 'Get-CheckDescriptionText', 'Test-RepairReady', 'Test-DryRunReady', 'Test-RepairButtonReady', 'Get-ConfirmCountText',
+        'Get-CheckRepairText', 'Get-CheckDescriptionText', 'Test-RepairReady', 'Test-DryRunReady', 'Test-RepairButtonReady', 'Get-ConfirmCountText', 'Get-ConfirmMessage',
         'Get-CloseWarningText', 'New-ActionId', 'Resolve-ClientHealthActionLogPath', 'New-ActionRecord',
         'ConvertTo-ActionLogLine', 'Write-ActionLog', 'Get-RepairSummary', 'Test-ScriptOwnsProcess', 'Test-ConnectionSetting'
     foreach ($n in $wanted) {
@@ -275,6 +275,19 @@ Describe 'Texts of the dialogs' {
         Get-ConfirmCountText -Computer 'PC01' | Should -Be 'This action targets 1 computer: PC01'
         Get-ConfirmCountText -Computer 'A', 'B' | Should -Be 'This action targets 2 computers: A, B'
         Get-ConfirmCountText -Computer 'A', 'B', 'C', 'D', 'E', 'F', 'G' | Should -Be 'This action targets 7 computers: A, B, C, D, E, and 2 more'
+    }
+
+    It 'writes the confirmation of a dry run and of a repair, each with one line for each check' {
+        $arrLine = @('Component Store on 2 computers: Run DISM.', 'Low Disk Space on 1 computer: No repair.')
+        $strDry = Get-ConfirmMessage -DryRun $true -Line $arrLine
+        $strDry | Should -Match '^Dry run on the ticked computers\. The repair scripts report what they would change\. They change nothing\.'
+        $strDry | Should -Not -Match 'change the computers'
+        $strRun = Get-ConfirmMessage -DryRun $false -Line $arrLine
+        $strRun | Should -Match '^Repair every finding on the ticked computers\. The repair scripts change the computers\.'
+        foreach ($strText in $strDry, $strRun) {
+            $strText | Should -Match ([regex]::Escape($arrLine[0]))
+            $strText | Should -Match ([regex]::Escape($arrLine[1]))
+        }
     }
 
     It 'names the action in the close warning of a repair' {

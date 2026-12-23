@@ -478,6 +478,13 @@ function Test-DryRunReady {
     return [bool](-not $IsBusy -and $TickedCount -gt 0)
 }
 
+# The text of the confirmation: what the run does, then one line for each check and its fix.
+function Get-ConfirmMessage {
+    param([bool]$DryRun, [AllowNull()][string[]]$Line)
+    $strIntro = $(if ($DryRun) { 'Dry run on the ticked computers. The repair scripts report what they would change. They change nothing.' } else { 'Repair every finding on the ticked computers. The repair scripts change the computers.' })
+    return ('{0}{1}{1}{2}' -f $strIntro, [Environment]::NewLine, (@($Line | Where-Object { $null -ne $_ }) -join [Environment]::NewLine))
+}
+
 # The text of the banner of the confirmation: the count and the names (the first five).
 function Get-ConfirmCountText {
     param([Parameter(Mandatory)][string[]]$Computer)
@@ -731,8 +738,8 @@ function Update-MatrixCore {
     $hashTick = @{}
     if ($KeepSelection) { foreach ($objRow in $tblMatrix.Rows) { $hashTick[[string]$objRow['Computer']] = [bool]$objRow['Selected'] } }
     $gridMatrix.ItemsSource = $null
-    # The two fixed columns (Repair, Computer) and the last column (Result) stay. The check columns between them go.
-    while ($gridMatrix.Columns.Count -gt 3) { $gridMatrix.Columns.RemoveAt(2) }
+    # The two fixed columns (Repair, Computer) stay. The Connection column and the check columns after them go.
+    while ($gridMatrix.Columns.Count -gt 2) { $gridMatrix.Columns.RemoveAt(2) }
     $tblMatrix.DefaultView.RowFilter = ''
     $tblMatrix.Rows.Clear()
     $tblMatrix.Columns.Clear()
@@ -751,15 +758,18 @@ function Update-MatrixCore {
     [void]$tblMatrix.Columns.Add('CanRepair', [bool])
     [void]$tblMatrix.Columns.Add('HasFinding', [bool])
     [void]$tblMatrix.Columns.Add('Computer', [string])
-    [void]$tblMatrix.Columns.Add('Worst', [string])
     [void]$tblMatrix.Columns.Add('Search', [string])
-    for ($i = 0; $i -lt $arrCheckId.Count; $i++) {
+    # A computer that does not answer, or where the account is not an administrator, has a Connection result and no check result. The
+    # Connection column comes first, as in the proof of concept window, so that such a computer has a finding in the matrix.
+    $arrColumnId = @($arrCheckId)
+    if (($arrLine.Count -gt 0) -and ($null -ne $arrLine[0].PSObject.Properties['Connection'])) { $arrColumnId = @('Connection') + $arrColumnId }
+    for ($i = 0; $i -lt $arrColumnId.Count; $i++) {
         [void]$tblMatrix.Columns.Add(('C{0}' -f $i), [string])
         [void]$tblMatrix.Columns.Add(('T{0}' -f $i), [string])
-        $strHeader = [string]$arrCheckId[$i]
-        $objCheck = $script:AllCheck | Where-Object { $_.Id -eq $arrCheckId[$i] } | Select-Object -First 1
+        $strHeader = [string]$arrColumnId[$i]
+        $objCheck = $script:AllCheck | Where-Object { $_.Id -eq $arrColumnId[$i] } | Select-Object -First 1
         if ($null -ne $objCheck) { $strHeader = [string]$objCheck.ColumnTitle }
-        $gridMatrix.Columns.Insert($gridMatrix.Columns.Count - 1, (New-StatusColumn -Index $i -Header $strHeader))
+        $gridMatrix.Columns.Add((New-StatusColumn -Index $i -Header $strHeader))
     }
     if ($arrLine.Count -eq 0) { $script:BulkTick = $false; $gridMatrix.ItemsSource = $tblMatrix.DefaultView; return }
 
@@ -775,9 +785,8 @@ function Update-MatrixCore {
         $objNew['Selected'] = $boolSelected
         $objNew['CanRepair'] = $boolCanRepair
         $objNew['Computer'] = $strComputer
-        $objNew['Worst'] = (Get-CellText -Status ([string]$objLine.Worst))
-        for ($i = 0; $i -lt $arrCheckId.Count; $i++) {
-            $objResult = $script:Latest[('{0}|{1}' -f $strComputer, $arrCheckId[$i])]
+        for ($i = 0; $i -lt $arrColumnId.Count; $i++) {
+            $objResult = $script:Latest[('{0}|{1}' -f $strComputer, $arrColumnId[$i])]
             if ($null -eq $objResult) { continue }
             $strText = Get-CellText -Status ([string]$objResult.Status)
             $objNew[('C{0}' -f $i)] = $strText
@@ -788,7 +797,7 @@ function Update-MatrixCore {
             }
         }
         # A check that ran but has no column (it is unticked now) still counts for the finding of the computer.
-        foreach ($strRunId in @($arrRun | ForEach-Object { [string]$_.Id } | Where-Object { $arrCheckId -notcontains $_ })) {
+        foreach ($strRunId in @($arrRun | ForEach-Object { [string]$_.Id } | Where-Object { $arrColumnId -notcontains $_ })) {
             $objHidden = $script:Latest[('{0}|{1}' -f $strComputer, $strRunId)]
             if ($null -eq $objHidden) { continue }
             $strHidden = Get-CellText -Status ([string]$objHidden.Status)
@@ -990,8 +999,9 @@ $script:WorkScript = {
             $arrOtherRow = @($A.Rows | Where-Object { $_.CheckId -ne 'ComponentStore' })
             if ($hashSource -and $hashSource.Source -and $arrStoreRow.Count -gt 0) {
                 # The source belongs to the Component Store check only. A source on this computer goes to each target first. A dry run
-                # copies nothing, because a dry run changes nothing.
+                # copies nothing, because a dry run changes nothing: this computer reads the source for each target instead.
                 $hashGroup = @{}
+                $hashDryWarning = @{}
                 $State['SourceCopied'] = [System.Collections.ArrayList]::Synchronized((New-Object -TypeName 'System.Collections.ArrayList'))
                 try {
                     if ($hashSource.Copy -and -not $A.WhatIf) {
@@ -1011,16 +1021,28 @@ $script:WorkScript = {
                             if (-not $hashGroup.ContainsKey($strPath)) { $hashGroup[$strPath] = New-Object -TypeName 'System.Collections.Generic.List[object]' }
                             $hashGroup[$strPath].Add($objRow)
                         }
+                    } elseif ($A.WhatIf -and $hashSource.Copy) {
+                        # The target runs the dry run with no source. A row of this computer reads the source where it is.
+                        $objStoreCheck = $arrAllCheck | Where-Object { $_.Id -eq 'ComponentStore' } | Select-Object -First 1
+                        $objDry = Test-ClientHealthCopiedSource -Source $hashSource.Source -Row @($arrStoreRow | Where-Object { -not $_.Local }) -Check $objStoreCheck -Credential $A.Credential -ThrottleLimit $A.ThrottleLimit
+                        $arrRepair += @($objDry.Failed)
+                        $hashDryWarning = $objDry.Warning
+                        if (@($objDry.Pass).Count -gt 0) { $hashGroup[''] = New-Object -TypeName 'System.Collections.Generic.List[object]'; foreach ($objRow in @($objDry.Pass)) { $hashGroup[''].Add($objRow) } }
+                        $arrLocalRow = @($arrStoreRow | Where-Object { $_.Local })
+                        if ($arrLocalRow.Count -gt 0) { $hashGroup[[string]$hashSource.Source] = New-Object -TypeName 'System.Collections.Generic.List[object]'; foreach ($objRow in $arrLocalRow) { $hashGroup[[string]$hashSource.Source].Add($objRow) } }
                     } else {
                         $strPath = $hashSource.Source
-                        if ($A.WhatIf -and $hashSource.Copy) { $strPath = '' }
                         $hashGroup[$strPath] = New-Object -TypeName 'System.Collections.Generic.List[object]'
                         foreach ($objRow in $arrStoreRow) { $hashGroup[$strPath].Add($objRow) }
                     }
                     foreach ($strPath in @($hashGroup.Keys)) {
                         $hashStoreRun = @{} + $hashRun
                         if ($strPath) { $hashStoreRun['CheckParameter'] = @{ ComponentStore = @{ Source = $strPath } } }
-                        $arrRepair += @(Invoke-ClientHealthRepair -Result @($hashGroup[$strPath]) -Check $arrAllCheck @hashStoreRun -WhatIf:$A.WhatIf -Confirm:$false)
+                        $arrRepair += @(Invoke-ClientHealthRepair -Result ($hashGroup[$strPath].ToArray()) -Check $arrAllCheck @hashStoreRun -WhatIf:$A.WhatIf -Confirm:$false)
+                    }
+                    # The warning of the read of the source goes to the row of the computer, where the window finds it.
+                    foreach ($objDone in @($arrRepair | Where-Object { $_.CheckId -eq 'ComponentStore' -and $hashDryWarning.ContainsKey(([string]$_.ComputerName).ToLowerInvariant()) })) {
+                        $objDone.Finding = ('{0} Warning: {1}' -f ([string]$objDone.Finding).TrimEnd(), $hashDryWarning[([string]$objDone.ComputerName).ToLowerInvariant()])
                     }
                 } finally {
                     $arrCopied = @($State['SourceCopied'])
@@ -1176,18 +1198,17 @@ function Invoke-Repair {
         }
         if ($source.Source) {
             $hashSource = @{ Source = $source.Source; Copy = [bool]$source.Copy; FolderName = ('ClientHealthSource-{0}' -f [System.Guid]::NewGuid().ToString('N').Substring(0, 8)) }
-            if ($source.Copy -and $DryRun) { $strSourceLine = ('Repair source: {0}. A dry run does not copy it.' -f $source.Source) }
+            if ($source.Copy -and $DryRun) { $strSourceLine = ('Repair source: {0}. A dry run does not copy it. This computer reads it and compares its images with each target.' -f $source.Source) }
             elseif ($source.Copy) { $strSourceLine = ('Repair source: {0}. The app copies it to each target first and removes the copy after the run.' -f $source.Source) }
             else { $strSourceLine = ('Repair source: {0}, on each target.' -f $source.Source) }
             $listLine.Add($strSourceLine)
         }
     }
     $boolDry = [bool]$DryRun
-    if (-not $boolDry) {
-        $strChoice = Show-ActionConfirmDialog -Title 'Confirm Action' -Message ('Repair every finding on the ticked computers. The repair scripts change the computers.{0}{0}{1}' -f [Environment]::NewLine, ($listLine -join [Environment]::NewLine)) -Computer $arrComputer
-        if ($strChoice -eq 'Cancel') { Add-LogLine 'Repair: cancelled in the confirmation. Nothing was changed.'; return }
-        $boolDry = ($strChoice -eq 'DryRun')
-    }
+    # A dry run asks for a confirmation too, as in the proof of concept window. The dialog of a dry run has no Run button.
+    $strChoice = Show-ActionConfirmDialog -Title 'Confirm Action' -Message (Get-ConfirmMessage -DryRun $boolDry -Line @($listLine)) -Computer $arrComputer -DryRun:$boolDry
+    if ($strChoice -eq 'Cancel') { Add-LogLine ('{0}: cancelled in the confirmation. Nothing was changed.' -f $(if ($boolDry) { 'Dry run' } else { 'Repair' })); return }
+    $boolDry = ($strChoice -eq 'DryRun')
     $strActionId = New-ActionId
     $strComputerField = $(if ($arrComputer.Count -eq 1) { $arrComputer[0] } else { '{0} computers' -f $arrComputer.Count })
     $strAlternate = $(if ([bool]$chkAltCred.IsChecked) { 'Alternate credential: yes.' } else { 'Alternate credential: no.' })
@@ -1257,7 +1278,7 @@ function Invoke-Export {
 }
 $btnExport.Add_Click({ Invoke-Export })
 
-# === Events of the Computers panel and the Checks panel ===
+# === Events of the Targets, Credential and Checks groups ===
 # A box takes its choice when it gets the focus, as in the proof of concept window.
 $txtNames.Add_GotFocus({ $rbNames.IsChecked = $true })
 $txtList.Add_GotFocus({ $rbList.IsChecked = $true })
@@ -1497,7 +1518,7 @@ function Show-OptionsDialog {
                 <TextBlock Text="Wanted Client Site" Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Margin="0,12,0,2"/>
                 <TextBox x:Name="txtWantedSite" FontSize="12" Padding="6,4,6,4"
                          Controls:TextBoxHelper.Watermark="Empty: no site is wanted" Width="240" HorizontalAlignment="Left" AutomationProperties.Name="Wanted Client Site" ToolTip="Enter the site code that the clients must have. Leave it empty to keep each client on its assigned site."/>
-                <TextBlock Text="Client Health connects to the computers with the Windows account that runs it, or with the alternate credential that you set in the Computers panel. It stores no password. With the SMS Provider and the site code, the client checks read the client version, the management point and the install source from the site. The footer of the suite shows the site. The account needs local administrator rights on each computer (WinRM). Only a repair makes changes."
+                <TextBlock Text="Client Health connects to the computers with the Windows account that runs it, or with the alternate credential that you set in the left panel. It stores no password. With the SMS Provider and the site code, the client checks read the client version, the management point and the install source from the site. The footer of the suite shows the site. The account needs local administrator rights on each computer (WinRM). Only a repair makes changes."
                            FontSize="11" TextWrapping="Wrap" Margin="0,16,0,0"
                            Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
             </StackPanel>
@@ -1586,7 +1607,8 @@ function Show-ActionConfirmDialog {
     param(
         [Parameter(Mandatory)][string]$Title,
         [Parameter(Mandatory)][string]$Message,
-        [Parameter(Mandatory)][string[]]$Computer
+        [Parameter(Mandatory)][string[]]$Computer,
+        [switch]$DryRun
     )
     $dlgXaml = @'
 <Controls:MetroWindow
@@ -1719,7 +1741,7 @@ function Show-ActionConfirmDialog {
         <TextBlock x:Name="txtActionMessage" Grid.Row="1" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,12"/>
         <TextBlock Grid.Row="2" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,16"
                    Foreground="{DynamicResource MahApps.Brushes.Gray1}"
-                   Text="Dry Run shows what the repair scripts would change. It changes nothing. Run and Dry Run both go to the action log."/>
+                   Text="Dry Run shows what the repair scripts would change. It changes nothing. The action log records the result."/>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="btnActionRun"    Content="Run"     Style="{StaticResource DialogAccentButton}" ToolTip="Repair the computers now and write the result to the action log."/>
             <Button x:Name="btnActionDryRun" Content="Dry Run" Style="{StaticResource DialogButton}" ToolTip="Show what the repair would change, without a change."/>
@@ -1736,6 +1758,10 @@ function Show-ActionConfirmDialog {
     Set-DialogTheme -Dialog $dlg
     $dlg.FindName('txtComputerCount').Text = Get-ConfirmCountText -Computer @($Computer)
     $dlg.FindName('txtActionMessage').Text = $Message
+    if ($DryRun) {
+        $dlg.FindName('btnActionRun').Visibility = [System.Windows.Visibility]::Collapsed
+        $dlg.FindName('btnActionDryRun').Style = $dlg.FindResource('DialogAccentButton')
+    }
     $script:ActionChoice = 'Cancel'
     $dlg.FindName('btnActionRun').Add_Click({ $script:ActionChoice = 'Run'; $dlg.Close() })
     $dlg.FindName('btnActionDryRun').Add_Click({ $script:ActionChoice = 'DryRun'; $dlg.Close() })

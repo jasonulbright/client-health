@@ -499,7 +499,7 @@
         <!-- Right panel: actions, filter, matrix, findings. -->
         <DockPanel>
             <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                <Button x:Name="btnScan" Content="Scan (No Change)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"
+                <Button x:Name="btnScan" Content="Scan (No Change)" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"
                         ToolTip="Run the ticked checks on the computers. A scan changes nothing."/>
                 <Button x:Name="btnRepair" Content="Repair Ticked Computers" Style="{StaticResource SquareInlineButtonStyle}" Margin="0,0,8,0"
                         ToolTip="Repair the ticked computers, after a confirmation. Needs Enable Actions. With Dry Run ticked, it shows what the repair would do and changes nothing."/>
@@ -559,7 +559,7 @@
                      ToolTip="The findings and the proposed fixes of the selected computer."
                      Text="Select a computer to read its findings."/>
 
-            <!-- One row for each computer, one column for each check. The script adds the check columns before the last column. -->
+            <!-- One row for each computer, one column for each check. The script adds the Connection column and the check columns after the Computer column. -->
             <DataGrid x:Name="gridMatrix" SelectionMode="Single" FrozenColumnCount="2" ColumnHeaderHeight="40"
                       Style="{StaticResource ViewDataGrid}"
                       ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
@@ -579,7 +579,6 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Computer" Width="Auto" MinWidth="120" MaxWidth="240" Binding="{Binding Computer}"/>
-                    <DataGridTextColumn ElementStyle="{StaticResource GridCellTextStyle}" Header="Result" Width="Auto" MinWidth="80" MaxWidth="160" Binding="{Binding Worst}"/>
                 </DataGrid.Columns>
             </DataGrid>
         </DockPanel>
