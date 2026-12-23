@@ -4,14 +4,18 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.23.0007] - 2026-12-23
+
+## 8 defects fixed in the scan window and the dry run
+
 ### Fixed
 
 - Show the Connection column again, and count a computer that does not answer as a finding.
 - Count a computer where the account is not an administrator as a finding.
-- Remove the Result column. The check columns show the result.
+- Remove the Result column, because the check columns show the result.
 - Start a scan when you press Enter.
 - Ask for a confirmation before a dry run, as before a repair.
-- Check the copied repair source in a dry run. The dry run copies nothing.
+- Check the copied repair source in a dry run, which copies nothing.
 - Use the names of -ComputerName when Windows PowerShell 5.1 gets no input.
 - Correct the text of the Options dialog and of the Component Store check.
 
