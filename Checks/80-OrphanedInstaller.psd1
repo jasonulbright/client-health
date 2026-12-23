@@ -8,6 +8,6 @@
     Default = $true
     DetectsProblems = $true
     CheckParameters = @{}
-    RepairParameters = @{ MoveTo = 'C:\WindowsRepair\InstallerOrphans' }
-    RepairDescription = 'Move the orphans to C:\WindowsRepair\InstallerOrphans on the target, with a CSV manifest. Nothing is deleted.'
+    RepairParameters = @{ MoveTo = '%windir%\Logs\WindowsRepair\InstallerOrphans' }
+    RepairDescription = 'Move the orphans to %windir%\Logs\WindowsRepair\InstallerOrphans on the target, with a CSV manifest. Only administrators can write the folder. Nothing is deleted.'
 }

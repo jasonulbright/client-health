@@ -46,6 +46,10 @@
 .PARAMETER ThrottleLimit
     Most remote computers at the same time. Default: 32.
 
+.PARAMETER LongCommandMinutes
+    Most minutes that DISM /ScanHealth, DISM /RestoreHealth and sfc /scannow can run on a target. A command that runs longer
+    is stopped and counts as failed. Default: 120.
+
 .PARAMETER Source
     Repair source on the target: a WIM, ESD or ISO file, or a folder.
 
@@ -89,6 +93,9 @@ param (
 
     [ValidateRange(1, 1024)]
     [int]$ThrottleLimit = 32,
+
+    [ValidateRange(1, 1440)]
+    [int]$LongCommandMinutes = 120,
 
     [string]$Source,
 
@@ -278,6 +285,10 @@ end {
     $sbWork = {
         param ([hashtable]$Settings)
         $ErrorActionPreference = 'Stop'
+        $intLongSeconds = 7200
+        if ([int]$Settings.LongCommandMinutes -ge 1) {
+            $intLongSeconds = 60 * [int]$Settings.LongCommandMinutes
+        }
         $hashLog = @{
             Component = 'RepairComponentStore'
             Path = [string]$Settings.LogPath
@@ -343,24 +354,79 @@ end {
         }
 
         function Invoke-RepairNative {
-            # Windows PowerShell 5.1 turns native stderr into a terminating error under 'Stop'.
+            # Runs a native command with a time limit. A command that does not end in TimeoutSeconds is stopped, and the
+            # result has the exit code -1. The call operator is not used: Windows PowerShell 5.1 turns native stderr into a
+            # terminating error under 'Stop', and the call operator has no time limit.
             param (
                 [Parameter(Mandatory = $true)]
                 [string]$FilePath,
-                [string[]]$ArgumentList = @()
+                [string[]]$ArgumentList = @(),
+                [ValidateRange(1, 86400)]
+                [int]$TimeoutSeconds = 600
             )
-            $strPrevious = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
+            $listQuoted = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            foreach ($strArgument in $ArgumentList) {
+                if (($strArgument.Length -gt 0) -and ($strArgument -notmatch '[\s"]')) {
+                    $listQuoted.Add($strArgument)
+                } else {
+                    $listQuoted.Add('"' + (($strArgument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"')
+                }
+            }
+            $objStart = New-Object -TypeName 'System.Diagnostics.ProcessStartInfo'
+            $objStart.FileName = $FilePath
+            $objStart.Arguments = ($listQuoted -join ' ')
+            $objStart.UseShellExecute = $false
+            $objStart.CreateNoWindow = $true
+            $objStart.RedirectStandardOutput = $true
+            $objStart.RedirectStandardError = $true
             try {
-                $global:LASTEXITCODE = 0
-                $arrOutput = @(& $FilePath @ArgumentList 2>&1 | ForEach-Object -Process { ([string]$_).Replace([string][char]0, '') })
-                $intCode = $LASTEXITCODE
+                $objCode = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+                $objStart.StandardOutputEncoding = $objCode
+                $objStart.StandardErrorEncoding = $objCode
+            } catch {
+                $null = $_
+            }
+            $intCode = -1
+            $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $objProcess = New-Object -TypeName 'System.Diagnostics.Process'
+            try {
+                $objProcess.StartInfo = $objStart
+                [void]$objProcess.Start()
+                $taskOut = $objProcess.StandardOutput.ReadToEndAsync()
+                $taskErr = $objProcess.StandardError.ReadToEndAsync()
+                if ($objProcess.WaitForExit($TimeoutSeconds * 1000)) {
+                    $intCode = $objProcess.ExitCode
+                } else {
+                    try {
+                        $objProcess.Kill($true)
+                    } catch {
+                        # Windows PowerShell 5.1 has no Kill($true). End the child processes by id, then the process.
+                        $arrTree = @($objProcess.Id)
+                        for ($intTree = 0; ($intTree -lt $arrTree.Count) -and ($intTree -lt 64); $intTree++) {
+                            foreach ($objChild in @(Get-CimInstance -ClassName 'Win32_Process' -Filter ('ParentProcessId = {0}' -f $arrTree[$intTree]) -ErrorAction SilentlyContinue)) {
+                                $arrTree += [int]$objChild.ProcessId
+                            }
+                        }
+                        foreach ($intChild in @($arrTree | Select-Object -Skip 1)) {
+                            try { Stop-Process -Id $intChild -Force -ErrorAction Stop } catch { $null = $_ }
+                        }
+                        try { $objProcess.Kill() } catch { $null = $_ }
+                    }
+                    [void]$objProcess.WaitForExit(10000)
+                    $listLine.Add(('The command did not end in {0} seconds and was stopped.' -f $TimeoutSeconds))
+                }
+                foreach ($objTask in @($taskOut, $taskErr)) {
+                    # A child process that keeps the pipe open must not hold the script.
+                    if ($objTask.Wait(10000)) {
+                        foreach ($strLine in ([string]$objTask.Result -split '\r?\n')) { $listLine.Add($strLine.Replace([string][char]0, '')) }
+                    }
+                }
             } finally {
-                $ErrorActionPreference = $strPrevious
+                $objProcess.Dispose()
             }
             [pscustomobject]@{
                 ExitCode = $intCode
-                Output = @($arrOutput | Where-Object -FilterScript { -not [string]::IsNullOrWhiteSpace($_) })
+                Output = @($listLine | Where-Object -FilterScript { -not [string]::IsNullOrWhiteSpace($_) })
             }
         }
 
@@ -562,7 +628,7 @@ end {
         }
 
         if ($Settings.ScanOnly) {
-            $objScan = Invoke-RepairNative -FilePath $strDism -ArgumentList @('/Online', '/Cleanup-Image', '/ScanHealth', '/English')
+            $objScan = Invoke-RepairNative -FilePath $strDism -ArgumentList @('/Online', '/Cleanup-Image', '/ScanHealth', '/English') -TimeoutSeconds $intLongSeconds
             $strScan = ($objScan.Output | Where-Object -FilterScript { $_ -match 'component store' }) -join ' '
             $objResult.DismExitCode = $objScan.ExitCode
             Write-RepairLog -Message ('ScanHealth exit code {0}: {1}' -f $objScan.ExitCode, $strScan)
@@ -604,7 +670,7 @@ end {
                 $listArg.Add('/LimitAccess')
             }
             Write-RepairLog -Message ('Running dism.exe {0}' -f ($listArg -join ' '))
-            $objDismRun = Invoke-RepairNative -FilePath $strDism -ArgumentList $listArg.ToArray()
+            $objDismRun = Invoke-RepairNative -FilePath $strDism -ArgumentList $listArg.ToArray() -TimeoutSeconds $intLongSeconds
         } finally {
             if (-not [string]::IsNullOrEmpty($hashRepairState['MountedIso'])) {
                 Dismount-DiskImage -ImagePath $hashRepairState['MountedIso'] -ErrorAction SilentlyContinue | Out-Null
@@ -633,7 +699,7 @@ end {
 
         if (-not $Settings.SkipSfc) {
             $dtmSfc = (Get-Date).AddSeconds(-5)
-            $objSfcRun = Invoke-RepairNative -FilePath (Join-Path -Path $env:windir -ChildPath 'System32\sfc.exe') -ArgumentList @('/scannow')
+            $objSfcRun = Invoke-RepairNative -FilePath (Join-Path -Path $env:windir -ChildPath 'System32\sfc.exe') -ArgumentList @('/scannow') -TimeoutSeconds $intLongSeconds
             $strSfcText = ($objSfcRun.Output | Where-Object -FilterScript { $_ -match 'Windows Resource Protection' }) -join ' '
             Write-RepairLog -Message ('sfc exit code {0}: {1}' -f $objSfcRun.ExitCode, $strSfcText)
             $objSfc = Get-SfcResultFromCbs -Line (Read-SharedTextFile -Path (Join-Path -Path $env:windir -ChildPath 'Logs\CBS\CBS.log')) -Since $dtmSfc
@@ -679,6 +745,7 @@ end {
     $hashSettings = @{
         Source = $Source
         SourceIndex = $SourceIndex
+        LongCommandMinutes = $LongCommandMinutes
         LimitAccess = [bool]$LimitAccess
         ScanOnly = [bool]$ScanOnly
         SkipSfc = [bool]$SkipSfc

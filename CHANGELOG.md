@@ -4,6 +4,26 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Copy the repair source to an administrator-only folder, check its signature there, and install from the copy.
+- Refuse a repair source folder that users can write, or that is a link.
+- Set the orphan folder access list to administrators every time, and refuse a link.
+- Move orphaned installer files to a folder below the Windows folder by default.
+- Check that ccmsetup.exe has a valid Microsoft signature before it runs, and change nothing when it has none.
+- Test the alternate credential on one computer before the scan sends it to all, to avoid a lockout.
+- Do not send a credential again to a computer that refused it.
+- Stop a repair command that does not end in its time limit.
+- Add the setting LongCommandMinutes to the Component Store repair, for DISM and sfc.
+- Stop a remote profile cleanup that runs longer than TimeoutMinutes on one computer.
+- End a WinRM connection that does not open in 30 seconds.
+- Refuse a wanted update source that is not an http or https address. Add AllowedUpdateHost and RequireHttps.
+- Put a quote before CSV text that starts with =, +, - or @.
+- Quote the arguments of the STA restart correctly. Write the action log with shared access.
+- Wait for the running work before the window closes, so that the install source copies are removed.
+- Stop copying the install source to more computers when you cancel.
+- Look up each computer once, not once per row, in the matrix and in the repair list.
+
 ## [2026.12.23.0007] - 2026-12-23
 
 ## 8 defects fixed in the scan window and the dry run

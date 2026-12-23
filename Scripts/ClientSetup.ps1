@@ -19,6 +19,26 @@ function Get-ChSetupFile {
     return ''
 }
 
+function Test-ChSetupSignature {
+    # An empty text when the file has a valid Authenticode signature from Microsoft Corporation, else the reason. ccmsetup.exe
+    # runs as SYSTEM, so a file that was changed, or that another publisher signed, must not run.
+    param([string]$Path)
+    try {
+        $objSignature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+    } catch {
+        return ('The signature of ccmsetup.exe cannot be read: {0}' -f $_.Exception.Message)
+    }
+    if ([string]$objSignature.Status -ne 'Valid') {
+        return ('The signature of ccmsetup.exe is {0}.' -f [string]$objSignature.Status)
+    }
+    $strSubject = ''
+    if ($null -ne $objSignature.SignerCertificate) { $strSubject = [string]$objSignature.SignerCertificate.Subject }
+    if ($strSubject -notmatch '(^|,\s*)CN="?Microsoft Corporation"?(,|$)') {
+        return 'The file ccmsetup.exe is not signed by Microsoft.'
+    }
+    ''
+}
+
 function Get-ChInstallLine {
     # The command line of the last successful installation, or an empty text.
     $objKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCMSetup' -ErrorAction SilentlyContinue
@@ -204,6 +224,18 @@ function Install-ChClient {
         }
     }
     if ($Settings.WhatIf) {
+        # The dry run tests the signature of a file that is there. It starts nothing.
+        $strStaged = ''
+        try { $strStaged = [string](Get-ChSetupFile -Settings $Settings) } catch { $strStaged = '' }
+        if ($strStaged) {
+            $strUnsigned = Test-ChSetupSignature -Path $strStaged
+            if ($strUnsigned) {
+                return [pscustomobject]@{
+                    Status = 'Issue'
+                    Message = ('What if: ccmsetup.exe does not run. Reason: {0}' -f $strUnsigned)
+                }
+            }
+        }
         return [pscustomobject]@{
             Status = 'Issue'
             Message = ('What if: run ccmsetup.exe {0}' -f $strArgument)
@@ -233,6 +265,14 @@ function Install-ChClient {
     if (Test-Path -LiteralPath $strLog) {
         $arrLine = @(Select-String -LiteralPath $strLog -Pattern $strEnd)
         if ($arrLine.Count -gt 0) { $strBefore = $arrLine[-1].Line }
+    }
+    # Nothing runs, and the client service stays up, when the file has no valid Microsoft signature.
+    $strUnsigned = Test-ChSetupSignature -Path $strFile
+    if ($strUnsigned) {
+        return [pscustomobject]@{
+            Status = 'RepairFailed'
+            Message = ('Nothing was changed. Reason: {0} Copy ccmsetup.exe from the site again.' -f $strUnsigned)
+        }
     }
     $strBusy = Get-ChBusyReason
     if ($strBusy) {

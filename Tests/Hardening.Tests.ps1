@@ -1,0 +1,623 @@
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.1.0' }
+<#
+    Pester 5 tests of the input checks and the safer defaults of the repair and setup scripts (Q-272): the folder trust test,
+    the signature checks, the time limit of a native command, the alternate credential guard, the update source check, the
+    CSV text and the command line of the STA start. Windows commands are mocks, so no test changes the computer. Run them on a
+    lab computer, not on the development PC (vault rule).
+
+        Invoke-Pester -Path .\Hardening.Tests.ps1 -Output Detailed
+#>
+
+BeforeAll {
+    $script:strRoot = Split-Path -Path $PSScriptRoot -Parent
+    Import-Module -Name (Join-Path -Path $script:strRoot -ChildPath 'Module\ClientHealth.psd1') -Force
+    . (Join-Path -Path $script:strRoot -ChildPath 'Scripts\ClientSetup.ps1')
+
+    function Get-TestCheck {
+        param([string]$File)
+        & (Join-Path -Path (Join-Path -Path $script:strRoot -ChildPath 'Checks') -ChildPath $File)
+    }
+    # The text of a function that is defined inside a script, found with the parser.
+    function Get-FunctionText {
+        param([string]$Path, [string]$Name)
+        $objAst = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+        $objFunction = $objAst.Find({ param($Node) ($Node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($Node.Name -eq $Name) }, $true)
+        return $objFunction.Extent.Text
+    }
+    # The text of a function that is defined inside the script block of a check.
+    function Get-CheckFunctionText {
+        param([scriptblock]$Block, [string]$Name)
+        $objFunction = $Block.Ast.Find({ param($Node) ($Node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($Node.Name -eq $Name) }, $true)
+        return $objFunction.Extent.Text
+    }
+    function Get-TestName {
+        param([string]$Text)
+        return $Text
+    }
+    function New-TestSecurity {
+        param([string]$Owner = 'S-1-5-32-544', [bool]$Link = $false, [object[]]$Rule = @())
+        return [pscustomobject]@{ Exists = $true; IsReparsePoint = $Link; OwnerSid = $Owner; Rule = $Rule }
+    }
+    function New-TestRule {
+        param([string]$Sid, [int]$Rights, [bool]$Allow = $true)
+        return [pscustomobject]@{ Sid = $Sid; Rights = $Rights; Allow = $Allow }
+    }
+    $script:intModify = 0x1301BF
+    $script:intRead = 0x1200A9
+    $script:intFull = 0x1F01FF
+}
+
+# The same function body is in the orphan script (name with Repair) and in the check 81 (name with Ch). One set of cases runs on both.
+Describe 'Folder trust test' -ForEach @(
+    @{ Label = 'orphan script'; Prefix = 'Repair' }
+    @{ Label = 'check 81'; Prefix = 'Ch' }
+) {
+    BeforeAll {
+        $script:strSecurityName = 'Get-{0}FolderSecurity' -f $Prefix
+        $script:strTrustName = 'Test-{0}FolderTrust' -f $Prefix
+        foreach ($strName in $script:strSecurityName, $script:strTrustName) {
+            if ($Prefix -eq 'Ch') {
+                $strText = Get-CheckFunctionText -Block (Get-TestCheck -File '81-MissingInstallerFiles.check.ps1').Repair -Name $strName
+            } else {
+                $strText = Get-FunctionText -Path (Join-Path -Path $script:strRoot -ChildPath 'Scripts\Find-OrphanedInstallerFiles.ps1') -Name $strName
+            }
+            . ([scriptblock]::Create($strText))
+        }
+        function Get-TestTrust {
+            param([string]$Path, [switch]$SkipRights, [switch]$SkipParentRights)
+            if ($script:strTrustName -eq 'Test-RepairFolderTrust') { return (Test-RepairFolderTrust -Path $Path -SkipRights:$SkipRights -SkipParentRights:$SkipParentRights) }
+            return (Test-ChFolderTrust -Path $Path -SkipRights:$SkipRights -SkipParentRights:$SkipParentRights)
+        }
+    }
+    BeforeEach {
+        $script:hashSecurity = @{}
+        $script:hashSecurity['C:\Windows'] = New-TestSecurity -Rule @((New-TestRule -Sid 'S-1-5-18' -Rights $script:intFull), (New-TestRule -Sid 'S-1-5-11' -Rights $script:intRead))
+        $script:hashSecurity['C:\Windows\Logs'] = New-TestSecurity -Owner 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' -Rule @((New-TestRule -Sid 'S-1-5-32-544' -Rights $script:intFull))
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Rule @((New-TestRule -Sid 'S-1-5-32-544' -Rights $script:intFull), (New-TestRule -Sid 'S-1-5-18' -Rights $script:intFull))
+        Mock -CommandName $script:strSecurityName -MockWith {
+            $strKey = $Path.TrimEnd('\')
+            if ($script:hashSecurity.ContainsKey($strKey)) { $script:hashSecurity[$strKey] } else { [pscustomobject]@{ Exists = $false; IsReparsePoint = $false; OwnerSid = ''; Rule = @() } }
+        }
+    }
+    It 'trusts a folder that only administrators write' {
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -Be ''
+    }
+    It 'refuses a folder that does not exist' {
+        Get-TestTrust -Path 'C:\Windows\Logs\Nothing' | Should -BeLike '*does not exist*'
+    }
+    It 'refuses a reparse point, at the folder and above it' {
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Link $true
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -BeLike '*reparse point*'
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity
+        $script:hashSecurity['C:\Windows\Logs'] = New-TestSecurity -Link $true
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -BeLike '*C:\Windows\Logs is a reparse point*'
+    }
+    It 'refuses a folder whose access list cannot be read, and says why' {
+        $objBad = New-TestSecurity
+        $objBad | Add-Member -MemberType NoteProperty -Name 'Error' -Value 'Attempted to perform an unauthorized operation.'
+        $script:hashSecurity['C:\Windows\Logs\Work'] = $objBad
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -BeLike '*cannot be read: Attempted to perform an unauthorized operation.*'
+    }
+    It 'refuses an owner that is not SYSTEM, Administrators or TrustedInstaller' {
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Owner 'S-1-5-21-1-2-3-1105'
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -BeLike '*has the owner S-1-5-21-1-2-3-1105*'
+    }
+    It 'trusts the Domain Admins group as an owner' {
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Owner 'S-1-5-21-1-2-3-512'
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -Be ''
+    }
+    It 'refuses a folder that other accounts can write' {
+        foreach ($strSid in 'S-1-5-11', 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-21-1-2-3-1105') {
+            $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Rule @((New-TestRule -Sid $strSid -Rights $script:intModify))
+            Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -BeLike "*gives write rights to $strSid*" -Because $strSid
+        }
+    }
+    It 'refuses a parent that other accounts can write, unless parent rights are skipped' {
+        $script:hashSecurity['C:\Windows\Logs'] = New-TestSecurity -Rule @((New-TestRule -Sid 'S-1-5-11' -Rights $script:intModify))
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -BeLike '*C:\Windows\Logs gives write rights*'
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' -SkipParentRights | Should -Be ''
+    }
+    It 'tests the rights of the folder itself also when parent rights are skipped' {
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Rule @((New-TestRule -Sid 'S-1-5-11' -Rights $script:intModify))
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' -SkipParentRights | Should -BeLike '*gives write rights*'
+    }
+    It 'tests only the owner and the link with SkipRights' {
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Rule @((New-TestRule -Sid 'S-1-5-11' -Rights $script:intFull))
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' -SkipRights | Should -Be ''
+    }
+    It 'accepts read rights, deny rules and the creator owner' {
+        $script:hashSecurity['C:\Windows\Logs\Work'] = New-TestSecurity -Rule @(
+            (New-TestRule -Sid 'S-1-5-11' -Rights $script:intRead),
+            (New-TestRule -Sid 'S-1-5-11' -Rights $script:intFull -Allow $false),
+            (New-TestRule -Sid 'S-1-3-0' -Rights $script:intFull))
+        Get-TestTrust -Path 'C:\Windows\Logs\Work' | Should -Be ''
+    }
+}
+
+Describe 'Orphan folder set up' {
+    BeforeAll {
+        $script:strOrphan = Join-Path -Path $script:strRoot -ChildPath 'Scripts\Find-OrphanedInstallerFiles.ps1'
+    }
+    It 'sets the access list of the folder for a new and for a reused folder' {
+        $objAst = [System.Management.Automation.Language.Parser]::ParseFile($script:strOrphan, [ref]$null, [ref]$null)
+        $arrCall = @($objAst.FindAll({ param($Node) ($Node -is [System.Management.Automation.Language.CommandAst]) -and ($Node.GetCommandName() -eq 'Protect-RepairFolder') }, $true))
+        # One call for each created level and one for a reused folder.
+        $arrCall.Count | Should -BeGreaterOrEqual 2
+    }
+    It 'protects the folder with SYSTEM and Administrators only, with no inherited rights' {
+        $strText = Get-FunctionText -Path $script:strOrphan -Name 'Protect-RepairFolder'
+        $strText | Should -Match 'SetAccessRuleProtection\(\$true, \$false\)'
+        $strText | Should -Match 'S-1-5-32-544'
+        $strText | Should -Match 'S-1-5-18'
+        $strText | Should -Not -Match 'S-1-5-11|S-1-1-0|S-1-5-32-545'
+    }
+    It 'gives the folder SYSTEM and Administrators only, with the owner Administrators, and no inherited rights' {
+        . ([scriptblock]::Create((Get-FunctionText -Path $script:strOrphan -Name 'Protect-RepairFolder')))
+        $script:objSet = $null
+        Mock -CommandName Set-Acl -MockWith { $script:objSet = $AclObject }
+        Protect-RepairFolder -Path 'C:\Windows\Logs\Work'
+        $script:objSet.AreAccessRulesProtected | Should -BeTrue
+        $arrRule = @($script:objSet.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+        @($arrRule | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) | Should -Be @('S-1-5-18', 'S-1-5-32-544')
+        @($arrRule | ForEach-Object { [int]$_.FileSystemRights } | Select-Object -Unique) | Should -Be @(0x1F01FF)
+        $script:objSet.GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+    }
+    It 'sets the access list without the owner when the owner cannot be set' {
+        . ([scriptblock]::Create((Get-FunctionText -Path $script:strOrphan -Name 'Protect-RepairFolder')))
+        $script:intSet = 0
+        Mock -CommandName Set-Acl -MockWith { $script:intSet++; if ($script:intSet -eq 1) { throw 'privilege' } }
+        { Protect-RepairFolder -Path 'C:\Windows\Logs\Work' } | Should -Not -Throw
+        $script:intSet | Should -Be 2
+    }
+    It 'refuses the folder when the access list cannot be set at all' {
+        . ([scriptblock]::Create((Get-FunctionText -Path $script:strOrphan -Name 'Protect-RepairFolder')))
+        Mock -CommandName Set-Acl -MockWith { throw 'denied' }
+        { Protect-RepairFolder -Path 'C:\Windows\Logs\Work' } | Should -Throw
+    }
+    It 'uses a default folder below the Windows folder' {
+        $hashDef = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $script:strRoot -ChildPath 'Checks\80-OrphanedInstaller.psd1')
+        $hashDef.RepairParameters.MoveTo | Should -BeLike '%windir%\*'
+    }
+    It 'sets the access list of the work folder of check 81, and runs msiexec on the copy' {
+        $strText = (Get-TestCheck -File '81-MissingInstallerFiles.check.ps1').Repair.ToString()
+        $strText | Should -Match 'Protect-ChFolder -Path \$strFolder'
+        $strText | Should -Match '\$strArgument = ''/i "\{0\}"[^\r\n]*-f \$strCopy'
+        $strText | Should -Not -Match '\$strArgument = [^\r\n]*-f \$strSource'
+    }
+}
+
+Describe 'Source of the MSI repair' {
+    BeforeAll {
+        $blockRepair = (Get-TestCheck -File '81-MissingInstallerFiles.check.ps1').Repair
+        foreach ($strName in 'Test-ChMsiSignature', 'Copy-ChSource', 'Find-ChSource') {
+            . ([scriptblock]::Create((Get-CheckFunctionText -Block $blockRepair -Name $strName)))
+        }
+        function Get-ChMsiValue { param($Installer, $Path, $Name) '' }
+        function Test-ChFolderTrust { param($Path) '' }
+    }
+    It 'accepts only a valid signature' {
+        Mock -CommandName Get-AuthenticodeSignature -MockWith { [pscustomobject]@{ Status = 'Valid' } }
+        Test-ChMsiSignature -Path 'C:\Work\a.msi' | Should -Be ''
+        foreach ($strStatus in 'HashMismatch', 'NotTrusted', 'UnknownError', 'NotSigned') {
+            Mock -CommandName Get-AuthenticodeSignature -MockWith { [pscustomobject]@{ Status = $strStatus } }
+            Test-ChMsiSignature -Path 'C:\Work\a.msi' | Should -BeLike "*is $strStatus*" -Because $strStatus
+        }
+    }
+    It 'accepts an unsigned file only when the setting allows it, and never a changed one' {
+        Mock -CommandName Get-AuthenticodeSignature -MockWith { [pscustomobject]@{ Status = 'NotSigned' } }
+        Test-ChMsiSignature -Path 'C:\Work\a.msi' -AllowUnsigned | Should -Be ''
+        Mock -CommandName Get-AuthenticodeSignature -MockWith { [pscustomobject]@{ Status = 'HashMismatch' } }
+        Test-ChMsiSignature -Path 'C:\Work\a.msi' -AllowUnsigned | Should -BeLike '*HashMismatch*'
+    }
+    It 'does not allow unsigned files by default' {
+        (Get-TestCheck -File '81-MissingInstallerFiles.check.ps1').Settings.AllowUnsignedMsi | Should -BeFalse
+    }
+    It 'copies the files that sit next to the .msi' {
+        $strSource = Join-Path -Path $TestDrive -ChildPath 'src'
+        [void](New-Item -Path $strSource -ItemType Directory)
+        Set-Content -LiteralPath (Join-Path $strSource 'a.msi') -Value 'x'
+        Set-Content -LiteralPath (Join-Path $strSource 'a.cab') -Value 'y'
+        $strCopy = Copy-ChSource -Source (Join-Path $strSource 'a.msi') -Destination (Join-Path $TestDrive 'dst') -MaxMegabytes 10
+        $strCopy | Should -Be (Join-Path $TestDrive 'dst\a.msi')
+        Test-Path -LiteralPath (Join-Path $TestDrive 'dst\a.cab') | Should -BeTrue
+    }
+    It 'copies the subfolders of the source folder' {
+        $strSource = Join-Path -Path $TestDrive -ChildPath 'tree'
+        [void](New-Item -Path (Join-Path $strSource 'x64') -ItemType Directory -Force)
+        Set-Content -LiteralPath (Join-Path $strSource 'a.msi') -Value 'x'
+        Set-Content -LiteralPath (Join-Path $strSource 'x64\b.cab') -Value 'y'
+        $null = Copy-ChSource -Source (Join-Path $strSource 'a.msi') -Destination (Join-Path $TestDrive 'dst3') -MaxMegabytes 10
+        Test-Path -LiteralPath (Join-Path $TestDrive 'dst3\x64\b.cab') | Should -BeTrue
+    }
+    It 'refuses a source folder that is larger than the limit' {
+        $strSource = Join-Path -Path $TestDrive -ChildPath 'big'
+        [void](New-Item -Path $strSource -ItemType Directory)
+        Set-Content -LiteralPath (Join-Path $strSource 'a.msi') -Value 'x'
+        { Copy-ChSource -Source (Join-Path $strSource 'a.msi') -Destination (Join-Path $TestDrive 'dst2') -MaxMegabytes 0 } | Should -Throw '*more than 0 MB*'
+        Test-Path -LiteralPath (Join-Path $TestDrive 'dst2') | Should -BeFalse
+    }
+    It 'does not open a file from a folder that is not trusted, and says why' {
+        Mock -CommandName Test-Path -MockWith { $true }
+        Mock -CommandName Test-ChFolderTrust -MockWith { if ($Path -like '*ccmcache') { '' } else { ('{0} gives write rights to S-1-5-11.' -f $Path) } }
+        Mock -CommandName Get-ChildItem -MockWith { [pscustomobject]@{ FullName = 'C:\Share\a.msi'; DirectoryName = 'C:\Share' } }
+        Mock -CommandName Get-ChMsiValue -MockWith { 'x' }
+        $listRefused = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        $strFound = Find-ChSource -Installer $null -Missing ([pscustomobject]@{ Folder = 'C:\Share'; ProductCode = '{A}'; Version = '1.0' }) -Folder @() -Refused $listRefused
+        $strFound | Should -Be ''
+        $listRefused.Count | Should -BeGreaterThan 0
+        $listRefused[0] | Should -BeLike '*C:\Share gives write rights*'
+        Should -Invoke -CommandName Get-ChMsiValue -Times 0
+    }
+    It 'uses a file from a trusted folder when the product code and the version agree' {
+        Mock -CommandName Test-Path -MockWith { $true }
+        Mock -CommandName Test-ChFolderTrust -MockWith { '' }
+        Mock -CommandName Get-ChildItem -MockWith { if ($LiteralPath -eq 'C:\Share') { [pscustomobject]@{ FullName = 'C:\Share\a.msi'; DirectoryName = 'C:\Share' } } }
+        Mock -CommandName Get-ChMsiValue -MockWith { if ($Name -eq 'ProductCode') { '{A}' } else { '1.0' } }
+        Find-ChSource -Installer $null -Missing ([pscustomobject]@{ Folder = 'C:\Share'; ProductCode = '{A}'; Version = '1.0' }) -Folder @() | Should -Be 'C:\Share\a.msi'
+    }
+}
+
+Describe 'Signature of ccmsetup.exe' {
+    It 'accepts a valid signature of Microsoft Corporation' {
+        Mock -CommandName Get-AuthenticodeSignature -MockWith {
+            [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' } }
+        }
+        Test-ChSetupSignature -Path 'C:\Stage\ccmsetup.exe' | Should -Be ''
+    }
+    It 'refuses a signature that is not valid' {
+        foreach ($strStatus in 'NotSigned', 'HashMismatch', 'NotTrusted', 'UnknownError') {
+            Mock -CommandName Get-AuthenticodeSignature -MockWith {
+                [pscustomobject]@{ Status = $strStatus; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation' } }
+            }
+            Test-ChSetupSignature -Path 'C:\Stage\ccmsetup.exe' | Should -BeLike "*is $strStatus*" -Because $strStatus
+        }
+    }
+    It 'refuses a valid signature of another publisher' {
+        foreach ($strSubject in 'CN=Contoso Ltd, O=Contoso', 'CN=Microsoft Corporation Fake, O=Contoso', 'CN=Fake, O=Microsoft Corporation', '') {
+            Mock -CommandName Get-AuthenticodeSignature -MockWith { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = $strSubject } } }
+            Test-ChSetupSignature -Path 'C:\Stage\ccmsetup.exe' | Should -BeLike '*not signed by Microsoft*' -Because $strSubject
+        }
+    }
+    It 'refuses a file whose signature cannot be read' {
+        Mock -CommandName Get-AuthenticodeSignature -MockWith { throw 'cannot read' }
+        Test-ChSetupSignature -Path 'C:\Stage\ccmsetup.exe' | Should -BeLike '*cannot be read*'
+    }
+    It 'says in a dry run that a staged file with no valid signature does not run, and starts nothing' {
+        Mock -CommandName Get-ItemProperty
+        Mock -CommandName Invoke-CimMethod -MockWith { throw 'no client' }
+        Mock -CommandName Get-ChSetupFile -MockWith { 'C:\ccmsetup.exe' }
+        Mock -CommandName Test-ChSetupSignature -MockWith { 'The signature of ccmsetup.exe is NotSigned.' }
+        Mock -CommandName Start-Process
+        $objResult = Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $true }
+        $objResult.Status | Should -Be 'Issue'
+        $objResult.Message | Should -BeLike 'What if: ccmsetup.exe does not run.*NotSigned*'
+        Should -Invoke -CommandName Start-Process -Times 0
+    }
+    It 'runs nothing and stops no service when the file has no valid Microsoft signature' {
+        Mock -CommandName Get-ItemProperty
+        Mock -CommandName Invoke-CimMethod -MockWith { throw 'no client' }
+        Mock -CommandName Get-ChSetupFile -MockWith { 'C:\ccmsetup.exe' }
+        Mock -CommandName Test-ChSetupSignature -MockWith { 'The signature of ccmsetup.exe is HashMismatch.' }
+        Mock -CommandName Get-ChBusyReason -MockWith { '' }
+        Mock -CommandName Stop-ChClientService
+        Mock -CommandName Start-Process
+        $objResult = Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $false }
+        $objResult.Status | Should -Be 'RepairFailed'
+        $objResult.Message | Should -BeLike 'Nothing was changed.*HashMismatch*'
+        Should -Invoke -CommandName Start-Process -Times 0
+        Should -Invoke -CommandName Stop-ChClientService -Times 0
+    }
+}
+
+Describe 'Time limit of a native command' -ForEach @(
+    @{ File = 'Repair-ComponentStore.ps1' }
+    @{ File = 'Repair-TimeSync.ps1' }
+    @{ File = 'Find-OrphanedInstallerFiles.ps1' }
+) {
+    BeforeAll {
+        $strText = Get-FunctionText -Path (Join-Path -Path $script:strRoot -ChildPath "Scripts\$File") -Name 'Invoke-RepairNative'
+        . ([scriptblock]::Create($strText))
+        $script:strCmd = Join-Path -Path $env:windir -ChildPath 'System32\cmd.exe'
+    }
+    It 'rejects a limit outside 1 to 86400 seconds' {
+        { Invoke-RepairNative -FilePath $script:strCmd -ArgumentList @('/c', 'exit 0') -TimeoutSeconds 0 } | Should -Throw
+        { Invoke-RepairNative -FilePath $script:strCmd -ArgumentList @('/c', 'exit 0') -TimeoutSeconds 86401 } | Should -Throw
+    }
+    It 'returns the exit code and the output of a command that ends in time' {
+        $objResult = Invoke-RepairNative -FilePath $script:strCmd -ArgumentList @('/c', 'echo line one& exit 3') -TimeoutSeconds 30
+        $objResult.ExitCode | Should -Be 3
+        ($objResult.Output -join ' ') | Should -BeLike '*line one*'
+    }
+    It 'stops a command that does not end in time, and says so' {
+        $objResult = Invoke-RepairNative -FilePath (Join-Path -Path $env:windir -ChildPath 'System32\ping.exe') -ArgumentList @('-n', '60', '127.0.0.1') -TimeoutSeconds 1
+        $objResult.ExitCode | Should -Be -1
+        ($objResult.Output -join ' ') | Should -BeLike '*did not end in 1 seconds and was stopped*'
+    }
+}
+
+Describe 'Time limit of the component store repair' {
+    It 'has a setting for the long commands, with a limit' {
+        $strPath = Join-Path -Path $script:strRoot -ChildPath 'Scripts\Repair-ComponentStore.ps1'
+        $objAst = [System.Management.Automation.Language.Parser]::ParseFile($strPath, [ref]$null, [ref]$null)
+        $objParam = $objAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'LongCommandMinutes' }
+        $objParam | Should -Not -BeNullOrEmpty
+        ($objParam.Attributes | Where-Object { $_.TypeName.Name -eq 'ValidateRange' }).Extent.Text | Should -BeLike '*1, 1440*'
+    }
+}
+
+Describe 'Alternate credential guard' {
+    BeforeAll {
+        $objSecure = New-Object -TypeName 'System.Security.SecureString'
+        $script:Cred = New-Object -TypeName 'System.Management.Automation.PSCredential' -ArgumentList 'LAB\svc', $objSecure
+        function Invoke-Gate {
+            param([string[]]$Name)
+            InModuleScope ClientHealth -Parameters @{ Name = $Name; Cred = $script:Cred } { Test-ClientHealthCredential -ComputerName $Name -Credential $Cred }
+        }
+    }
+    BeforeEach { InModuleScope ClientHealth { Clear-ClientHealthCredentialState } }
+    AfterAll { InModuleScope ClientHealth { Clear-ClientHealthCredentialState } }
+
+    It 'knows the text of a refused logon, and not other errors' {
+        InModuleScope ClientHealth {
+            foreach ($strText in 'Logon failure: unknown user name or bad password.', 'The user name or password is incorrect.', 'account has been locked', '0x8007052E', 'The password has expired') {
+                Test-ClientHealthLogonFailureText -Text $strText | Should -BeTrue -Because $strText
+            }
+            foreach ($strText in 'Access is denied.', 'The server name cannot be resolved.', 'WinRM cannot complete the operation.', 'The network path was not found.', '') {
+                Test-ClientHealthLogonFailureText -Text $strText | Should -BeFalse -Because $strText
+            }
+            foreach ($strText in 'Access is denied.', 'WBEM_E_ACCESS_DENIED', '0x80070005') {
+                Test-ClientHealthAccessDeniedText -Text $strText | Should -BeTrue -Because $strText
+            }
+        }
+    }
+    It 'treats the short name and the full name of a computer as one target' {
+        InModuleScope ClientHealth -Parameters @{ Cred = $script:Cred } {
+            (Get-ClientHealthCredentialKey -ComputerName @('PC01.contoso.com.') -Credential $Cred) | Should -Be (Get-ClientHealthCredentialKey -ComputerName @('pc01') -Credential $Cred)
+            (Get-ClientHealthCredentialKey -ComputerName @('10.1.2.3') -Credential $Cred) | Should -Not -Be (Get-ClientHealthCredentialKey -ComputerName @('10.9.9.9') -Credential $Cred)
+        }
+    }
+    It 'stops at the first computer that refuses the credential and tries no other computer' {
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { throw 'Logon failure: unknown user name or bad password.' }
+        $objGate = Invoke-Gate -Name 'A', 'B', 'C'
+        $objGate.Status | Should -Be 'Refused'
+        $objGate.ComputerName | Should -Be 'A'
+        Should -Invoke -ModuleName ClientHealth -CommandName Invoke-Command -Times 1 -Exactly
+    }
+    It 'does not stop at one access denied, because a correct account that is no administrator there gets the same answer' {
+        $script:intCall = 0
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { $script:intCall++; if ($script:intCall -eq 1) { throw 'Access is denied.' } else { $true } }
+        $objGate = Invoke-Gate -Name 'A', 'B', 'C'
+        $objGate.Status | Should -Be 'Accepted'
+        $objGate.ComputerName | Should -Be 'B'
+    }
+    It 'stops at the second access denied and tries no third computer' {
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { throw 'Access is denied.' }
+        $objGate = Invoke-Gate -Name 'A', 'B', 'C'
+        $objGate.Status | Should -Be 'Refused'
+        $objGate.ComputerName | Should -Be 'B'
+        Should -Invoke -ModuleName ClientHealth -CommandName Invoke-Command -Times 2 -Exactly
+    }
+    It 'tries the next computer when a computer does not answer for another reason, up to three computers' {
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { throw 'The server name cannot be resolved.' }
+        (Invoke-Gate -Name 'A', 'B', 'C', 'D', 'E').Status | Should -Be 'Unknown'
+        Should -Invoke -ModuleName ClientHealth -CommandName Invoke-Command -Times 3 -Exactly
+    }
+    It 'accepts the credential when one computer answers' {
+        $script:intCall = 0
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { $script:intCall++; if ($script:intCall -eq 1) { throw 'The network path was not found.' } else { $true } }
+        $objGate = Invoke-Gate -Name 'A', 'B', 'C'
+        $objGate.Status | Should -Be 'Accepted'
+        $objGate.ComputerName | Should -Be 'B'
+    }
+    It 'remembers a refusal for the same credential object only' {
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { throw 'Access is denied.' }
+        $null = Invoke-Gate -Name 'A.contoso.com'
+        InModuleScope ClientHealth -Parameters @{ Cred = $script:Cred } {
+            Get-ClientHealthRefusedText -ComputerName @('a') -Credential $Cred | Should -BeLike '*Access is denied*'
+            $objOther = New-Object -TypeName 'System.Management.Automation.PSCredential' -ArgumentList 'LAB\svc', (New-Object -TypeName 'System.Security.SecureString')
+            Get-ClientHealthRefusedText -ComputerName @('a') -Credential $objOther | Should -Be ''
+        }
+    }
+    It 'forgets every refusal with Clear-ClientHealthCredentialState' {
+        Mock -ModuleName ClientHealth -CommandName Invoke-Command -MockWith { throw 'Access is denied.' }
+        $null = Invoke-Gate -Name 'A'
+        InModuleScope ClientHealth { Clear-ClientHealthCredentialState }
+        InModuleScope ClientHealth -Parameters @{ Cred = $script:Cred } {
+            Get-ClientHealthRefusedText -ComputerName ([string]'A') -Credential $Cred | Should -Be ''
+        }
+    }
+
+    Context 'In a scan' {
+        BeforeEach {
+            Mock -ModuleName ClientHealth -CommandName Get-ClientHealthSiteValue -MockWith { @{} }
+            Mock -ModuleName ClientHealth -CommandName Test-ClientHealthConnection -MockWith {
+                foreach ($strName in $ComputerName) { [pscustomobject]@{ ComputerName = $strName; Reachable = $true; IsAdmin = $true; PSVersion = '5.1'; Message = ''; Reason = '' } }
+            }
+            Mock -ModuleName ClientHealth -CommandName Invoke-ClientHealthCheckRun -MockWith {
+                foreach ($strName in $ComputerName) { New-ClientHealthResult -ComputerName $strName -Check $Check -Mode 'Check' -Status 'Healthy' -ExitCode 0 -Finding 'Fine.' }
+            }
+            $script:Check = @([pscustomobject]@{ Id = 'Alpha'; Name = 'Alpha check'; ColumnTitle = 'Alpha'; CanRepair = $false; ManualAction = ''; Available = $true })
+        }
+        It 'sends the credential to no other computer after a refusal' {
+            Mock -ModuleName ClientHealth -CommandName Test-ClientHealthCredential -MockWith { [pscustomobject]@{ Status = 'Refused'; ComputerName = 'PC1'; Reason = 'Access is denied.' } }
+            $arrRow = @(Invoke-ClientHealthScan -ComputerName 'PC1', 'PC2', 'PC3' -Check $script:Check -Credential $script:Cred)
+            Should -Invoke -ModuleName ClientHealth -CommandName Test-ClientHealthConnection -Times 0
+            Should -Invoke -ModuleName ClientHealth -CommandName Invoke-ClientHealthCheckRun -Times 0
+            $arrRow.Count | Should -Be 3
+            ($arrRow | Where-Object { $_.ComputerName -eq 'PC1' }).Status | Should -Be 'Error'
+            @($arrRow | Where-Object { $_.ComputerName -ne 'PC1' } | ForEach-Object { $_.Status } | Select-Object -Unique) | Should -Be @('NotRun')
+        }
+        It 'tests one computer first, and then runs on all computers when the credential works' {
+            Mock -ModuleName ClientHealth -CommandName Test-ClientHealthCredential -MockWith { [pscustomobject]@{ Status = 'Accepted'; ComputerName = 'PC1'; Reason = '' } }
+            $arrRow = @(Invoke-ClientHealthScan -ComputerName 'PC1', 'PC2' -Check $script:Check -Credential $script:Cred)
+            Should -Invoke -ModuleName ClientHealth -CommandName Test-ClientHealthCredential -Times 1 -Exactly
+            Should -Invoke -ModuleName ClientHealth -CommandName Test-ClientHealthConnection -Times 1 -Exactly
+            @($arrRow | Where-Object { $_.CheckId -eq 'Alpha' }).Count | Should -Be 2
+        }
+        It 'does not test the credential first when there is no credential or only one computer' {
+            Mock -ModuleName ClientHealth -CommandName Test-ClientHealthCredential
+            $null = Invoke-ClientHealthScan -ComputerName 'PC1', 'PC2' -Check $script:Check
+            $null = Invoke-ClientHealthScan -ComputerName (Get-TestName 'PC1') -Check $script:Check -Credential $script:Cred
+            Should -Invoke -ModuleName ClientHealth -CommandName Test-ClientHealthCredential -Times 0
+        }
+        It 'does not try a computer again that refused this credential, in the next scan' {
+            Mock -ModuleName ClientHealth -CommandName Test-ClientHealthCredential -MockWith { [pscustomobject]@{ Status = 'Unknown'; ComputerName = ''; Reason = '' } }
+            InModuleScope ClientHealth -Parameters @{ Cred = $script:Cred } { Register-ClientHealthRefusal -ComputerName @('PC1') -Credential $Cred -Text 'Access is denied.' }
+            $arrRow = @(Invoke-ClientHealthScan -ComputerName 'PC1', 'PC2' -Check $script:Check -Credential $script:Cred)
+            ($arrRow | Where-Object { $_.ComputerName -eq 'PC1' }).Status | Should -Be 'NotRun'
+            ($arrRow | Where-Object { $_.ComputerName -eq 'PC1' }).Finding | Should -BeLike '*refused the alternate credential earlier*'
+            Should -Invoke -ModuleName ClientHealth -CommandName Test-ClientHealthConnection -Times 1 -Exactly -ParameterFilter { @($ComputerName) -notcontains 'PC1' }
+        }
+        It 'remembers a computer whose connection test shows a refused logon' {
+            Mock -ModuleName ClientHealth -CommandName Test-ClientHealthCredential -MockWith { [pscustomobject]@{ Status = 'Accepted'; ComputerName = 'PC1'; Reason = '' } }
+            Mock -ModuleName ClientHealth -CommandName Test-ClientHealthConnection -MockWith {
+                @([pscustomobject]@{ ComputerName = 'PC2'; Reachable = $false; IsAdmin = $false; PSVersion = ''; Message = 'WinRM did not answer.'; Reason = 'Logon failure: the user name or password is incorrect.' })
+            }
+            $null = Invoke-ClientHealthScan -ComputerName 'PC1', 'PC2' -Check $script:Check -Credential $script:Cred
+            InModuleScope ClientHealth -Parameters @{ Cred = $script:Cred } { Get-ClientHealthRefusedText -ComputerName @('PC2') -Credential $Cred | Should -BeLike '*password is incorrect*' }
+        }
+    }
+}
+
+Describe 'Session options' {
+    It 'limits the time that a connection can take to open' {
+        InModuleScope ClientHealth {
+            (New-ClientHealthSessionOption).OpenTimeout.TotalMilliseconds | Should -Be 30000
+        }
+    }
+}
+
+Describe 'Update source check' {
+    BeforeAll {
+        $blockTest = (Get-TestCheck -File '46-UpdateSource.check.ps1').Test
+        foreach ($strName in 'Test-ChUpdateSource', 'Get-ChShownText') {
+            . ([scriptblock]::Create((Get-CheckFunctionText -Block $blockTest -Name $strName)))
+        }
+    }
+    It 'accepts a web address of a software update point' {
+        Set-Variable -Name Settings -Value @{} -Scope Local
+        foreach ($strUrl in 'http://sup01.contoso.com:8530', 'https://sup01.contoso.com:8531', 'http://sup01') {
+            Test-ChUpdateSource -Url $strUrl | Should -Be '' -Because $strUrl
+        }
+    }
+    It 'refuses a value that is not an http or https address' {
+        Set-Variable -Name Settings -Value @{} -Scope Local
+        foreach ($strUrl in 'ftp://sup01', 'file://sup01/share', '\\sup01\share', 'sup01', '', 'http://sup01/a b', "http://sup01`r`nX") {
+            Test-ChUpdateSource -Url $strUrl | Should -Not -Be '' -Because $strUrl
+        }
+    }
+    It 'refuses a user name, a query and a fragment' {
+        Set-Variable -Name Settings -Value @{} -Scope Local
+        foreach ($strUrl in 'http://user:pw@sup01', 'http://sup01/?a=1', 'http://sup01/#x') {
+            Test-ChUpdateSource -Url $strUrl | Should -BeLike '*user name, a query or a fragment*' -Because $strUrl
+        }
+    }
+    It 'keeps to the allowed hosts and to https when the settings say so' {
+        Set-Variable -Name Settings -Value @{ AllowedUpdateHost = @('*.contoso.com'); RequireHttps = $true } -Scope Local
+        Test-ChUpdateSource -Url 'https://sup01.contoso.com' | Should -Be ''
+        Test-ChUpdateSource -Url 'https://sup01.example.com' | Should -BeLike '*AllowedUpdateHost*'
+        Test-ChUpdateSource -Url 'http://sup01.contoso.com' | Should -BeLike '*not https*'
+    }
+    It 'shows a text with no control characters and at most 100 characters' {
+        (Get-ChShownText -Text ("a`r`nb" + ('x' * 200))).Length | Should -Be 100
+        Get-ChShownText -Text "a`r`nb" | Should -Be 'a??b'
+    }
+}
+
+Describe 'Text of a CSV cell' {
+    It 'puts a quote before text that a spreadsheet runs as a formula' {
+        InModuleScope ClientHealth {
+            foreach ($strText in '=1+1', '+SUM(A1)', '-2', '@cmd', "`t=1") {
+                ConvertTo-ClientHealthCsvText -Value $strText | Should -Be ("'" + $strText) -Because $strText
+            }
+        }
+    }
+    It 'keeps other values as they are' {
+        InModuleScope ClientHealth {
+            ConvertTo-ClientHealthCsvText -Value 'Healthy' | Should -Be 'Healthy'
+            ConvertTo-ClientHealthCsvText -Value 5 | Should -Be 5
+            ConvertTo-ClientHealthCsvText -Value $null | Should -BeNullOrEmpty
+        }
+    }
+    It 'protects the file that the report writes' {
+        $objRow = New-ClientHealthResult -ComputerName (Get-TestName 'PC1') -CheckId 'Alpha' -CheckName 'Alpha' -Status 'Issue' -ExitCode 1 -Finding '=HYPERLINK("http://x","y")'
+        $null = Export-ClientHealthReport -Result @($objRow) -Path (Join-Path -Path $TestDrive -ChildPath 'csv-report.csv') -Format 'Csv'
+        $strText = Get-Content -LiteralPath (Join-Path -Path $TestDrive -ChildPath 'csv-report.csv') -Raw
+        $strText | Should -Match "'=HYPERLINK"
+        $strText | Should -Not -Match ',"=HYPERLINK'
+    }
+}
+
+Describe 'Matrix of many computers' {
+    It 'counts a computer name once, with any case' {
+        InModuleScope ClientHealth {
+            $arrCheck = @([pscustomobject]@{ Id = 'Alpha'; Name = 'Alpha'; ColumnTitle = 'Alpha'; CanRepair = $false; ManualAction = ''; Available = $true })
+            $arrRow = @(
+                (New-ClientHealthResult -ComputerName ([string]'B') -Check $arrCheck[0] -Mode 'Check' -Status 'Healthy' -ExitCode 0 -Finding 'x')
+                (New-ClientHealthResult -ComputerName ([string]'A') -Check $arrCheck[0] -Mode 'Check' -Status 'Issue' -ExitCode 1 -Finding 'x')
+                (New-ClientHealthResult -ComputerName ([string]'b') -Check $arrCheck[0] -Mode 'Check' -Status 'Healthy' -ExitCode 0 -Finding 'x')
+            )
+            @(ConvertTo-ClientHealthMatrix -Result $arrRow -Check $arrCheck).Count | Should -Be 2
+        }
+    }
+}
+
+Describe 'Command line of the STA start' {
+    BeforeAll {
+        $strPath = Join-Path -Path $script:strRoot -ChildPath 'start-clienthealth.ps1'
+        . ([scriptblock]::Create((Get-FunctionText -Path $strPath -Name 'ConvertTo-ChArgumentText')))
+    }
+    It 'leaves a plain value as it is, and quotes a value with a space, a quote or no text' {
+        ConvertTo-ChArgumentText -Value 'abc' | Should -Be 'abc'
+        ConvertTo-ChArgumentText -Value 'a b' | Should -Be '"a b"'
+        ConvertTo-ChArgumentText -Value '' | Should -Be '""'
+        ConvertTo-ChArgumentText -Value 'a"b' | Should -Be '"a\"b"'
+        ConvertTo-ChArgumentText -Value 'C:\dir with space\' | Should -Be '"C:\dir with space\\"'
+    }
+    It 'gives the new process the same values' {
+        $arrValue = @('plain', 'with space', 'a"b', 'C:\dir with space\', 'two  spaces', 'x\"y')
+        $strLine = (@($arrValue | ForEach-Object { ConvertTo-ChArgumentText -Value $_ }) -join ' ')
+        $strExe = Join-Path -Path $env:windir -ChildPath 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $strScript = Join-Path -Path $TestDrive -ChildPath 'show-args.ps1'
+        Set-Content -LiteralPath $strScript -Value 'foreach ($strArg in $args) { ''<'' + $strArg + ''>'' }' -Encoding ASCII
+        $objInfo = New-Object -TypeName 'System.Diagnostics.ProcessStartInfo' -ArgumentList $strExe
+        $objInfo.UseShellExecute = $false
+        $objInfo.RedirectStandardOutput = $true
+        $objInfo.Arguments = ('-NoProfile -ExecutionPolicy Bypass -File "{0}" {1}' -f $strScript, $strLine)
+        $objProcess = [System.Diagnostics.Process]::Start($objInfo)
+        $strOut = $objProcess.StandardOutput.ReadToEnd()
+        $null = $objProcess.WaitForExit(60000)
+        $arrRead = @($strOut -split "`r?`n" | Where-Object { $_ })
+        $arrRead.Count | Should -Be $arrValue.Count
+        for ($intIndex = 0; $intIndex -lt $arrValue.Count; $intIndex++) {
+            $arrRead[$intIndex] | Should -Be ('<{0}>' -f $arrValue[$intIndex])
+        }
+    }
+}
+
+Describe 'Action log and window close' {
+    It 'writes the action log with shared access and tries again after a locked file' {
+        $strText = Get-FunctionText -Path (Join-Path -Path $script:strRoot -ChildPath 'start-clienthealth.ps1') -Name 'Write-ActionLog'
+        $strText | Should -Match 'FileShare\]::ReadWrite'
+        $strText | Should -Match 'IOException'
+        $strText | Should -Not -Match 'AppendAllText'
+    }
+    It 'waits for the work to end before the runspace closes' {
+        $strText = Get-Content -LiteralPath (Join-Path -Path $script:strRoot -ChildPath 'start-clienthealth.ps1') -Raw
+        $strText | Should -Match 'Wait-BackgroundWorkEnd -Seconds 30'
+        $strText | Should -Match 'ClientHealthSetup-\*'
+    }
+}
+
+Describe 'Remote profile cleanup time limit' {
+    It 'has a time limit for each computer, and removes the folder of a run that was stopped' {
+        $strPath = Join-Path -Path $script:strRoot -ChildPath 'Scripts\Invoke-UserProfileCleanupRemote.ps1'
+        $objAst = [System.Management.Automation.Language.Parser]::ParseFile($strPath, [ref]$null, [ref]$null)
+        $objParam = $objAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'TimeoutMinutes' }
+        $objParam | Should -Not -BeNullOrEmpty
+        $objParam.DefaultValue.Extent.Text | Should -Be '60'
+        $strText = Get-Content -LiteralPath $strPath -Raw
+        $strText | Should -Match 'Wait-Job -Job \$objJob -Timeout'
+        $strText | Should -Match 'did not end in \{0\} minutes'
+    }
+}
