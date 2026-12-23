@@ -478,7 +478,6 @@ function Test-DryRunReady {
     return [bool](-not $IsBusy -and $TickedCount -gt 0)
 }
 
-# The text of the banner of the confirmation: the count and the names (the first five).
 # The text of the confirmation: what the run does, then one line for each check and its fix.
 function Get-ConfirmMessage {
     param([bool]$DryRun, [AllowNull()][string[]]$Line)
@@ -486,6 +485,7 @@ function Get-ConfirmMessage {
     return ('{0}{1}{1}{2}' -f $strIntro, [Environment]::NewLine, (@($Line | Where-Object { $null -ne $_ }) -join [Environment]::NewLine))
 }
 
+# The text of the banner of the confirmation: the count and the names (the first five).
 function Get-ConfirmCountText {
     param([Parameter(Mandatory)][string[]]$Computer)
     $arrName = @($Computer)
@@ -1741,7 +1741,7 @@ function Show-ActionConfirmDialog {
         <TextBlock x:Name="txtActionMessage" Grid.Row="1" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,12"/>
         <TextBlock Grid.Row="2" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,16"
                    Foreground="{DynamicResource MahApps.Brushes.Gray1}"
-                   Text="Dry Run shows what the repair scripts would change. It changes nothing. Run and Dry Run both go to the action log."/>
+                   Text="Dry Run shows what the repair scripts would change. It changes nothing. The action log records the result."/>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="btnActionRun"    Content="Run"     Style="{StaticResource DialogAccentButton}" ToolTip="Repair the computers now and write the result to the action log."/>
             <Button x:Name="btnActionDryRun" Content="Dry Run" Style="{StaticResource DialogButton}" ToolTip="Show what the repair would change, without a change."/>

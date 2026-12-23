@@ -1538,8 +1538,10 @@ function Test-ClientHealthSourceImage {
     try {
         $strPath = $Source
         if ($strPath -match '\.iso$') {
+            # An ISO file that is mounted already stays mounted: only a mount of this function is removed.
+            $boolWasMounted = [bool](Get-DiskImage -ImagePath $strPath -ErrorAction Stop).Attached
             $objDisk = Mount-DiskImage -ImagePath $strPath -PassThru -ErrorAction Stop
-            $strMounted = $strPath
+            if (-not $boolWasMounted) { $strMounted = $strPath }
             $strPath = ('{0}:\' -f ($objDisk | Get-Volume).DriveLetter)
         }
         if (Test-Path -LiteralPath $strPath -PathType Container) {
@@ -1562,7 +1564,7 @@ function Test-ClientHealthSourceImage {
                 continue
             }
             $boolEdition = $true
-            if ($objDetail.Version -notmatch ('^\d+\.\d+\.{0}\.' -f $Build)) {
+            if ($objDetail.Version -notmatch ('^\d+\.\d+\.{0}(\.|$)' -f $Build)) {
                 $objOut.Warning = ('The image build {0} is not the build of this Windows ({1}). DISM can return 0x800f081f.' -f $objDetail.Version, $Build)
             }
             break

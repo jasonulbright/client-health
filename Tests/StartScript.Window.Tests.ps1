@@ -108,7 +108,9 @@ function Show-ActionConfirmDialog {
 $script:Latest.Clear(); $script:ResultList.Clear()
 $repairCheck = $script:AllCheck | Where-Object { $_.CanRepair -and $_.Available } | Select-Object -First 1
 Add-ResultRow -Row @((New-ClientHealthResult -ComputerName 'q262-fix' -Check $repairCheck -Status 'Issue' -ExitCode 1 -Finding 'Broken.'))
-Update-Matrix; Update-Filter; Update-ControlState; Wait-Pump 400
+Update-Matrix; Update-Filter
+foreach ($objRow in $tblMatrix.Rows) { $objRow['Selected'] = $true }
+Update-ControlState; Wait-Pump 400
 $out.TickedForRepair = @(Get-TickedComputer)
 $chkDryRun.IsChecked = $true; Update-ControlState
 Invoke-Repair
@@ -164,7 +166,7 @@ if (-not $defaultExisted -and (Test-Path -LiteralPath $defaultDir) -and @(Get-Ch
         # The extra script goes to the file that the measure script reads.
         [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'StartProbe.extra.local.ps1'), $script:Extra, (New-Object System.Text.UTF8Encoding($true)))
         try {
-            $script:Dark = Invoke-StartScriptProbe -Root $script:Root -MeasureScript $script:StartMeasureScript -Dark $true -TimeoutSeconds 420
+            $script:Dark = Invoke-StartScriptProbe -Root $script:Root -MeasureScript $script:StartMeasureScript -Dark $true -TimeoutSeconds 600
         } finally { Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'StartProbe.extra.local.ps1') -Force -ErrorAction SilentlyContinue }
         $script:Light = Invoke-StartScriptProbe -Root $script:Root -MeasureScript $script:StartMeasureScript -Dark $false
     }
@@ -252,5 +254,61 @@ Describe 'The matrix follows the checks, and a scan fills it' -Skip:(-not $scrip
     It 'removes the column of a check that is unticked after the scan, and keeps the rows' {
         @($script:X.HeadersAfterScanUntick).Count | Should -Be (@($script:X.HeadersAfterScan).Count - 1)
         $script:X.RowsAfterScanUntick | Should -Be $script:X.Rows
+    }
+}
+
+Describe 'A computer that does not answer, and an account that is not an administrator' -Skip:(-not $script:WindowGuard.Allowed) {
+    BeforeAll { $script:X = $script:Dark.Extra }
+
+    It 'starts a scan with Enter, because Scan is the default button' {
+        $script:X.ScanIsDefault | Should -BeTrue
+    }
+
+    It 'shows a Connection column after the Computer column for a computer that does not answer' {
+        @($script:X.OfflineHeaders)[0..2] | Should -Be @('Repair', 'Computer', 'Connection')
+        $script:X.OfflineRows | Should -Be 1
+        $script:X.OfflineCell | Should -Be 'Offline'
+    }
+
+    It 'counts the computer that does not answer as a finding, in the filter' {
+        $script:X.OfflineHasFinding | Should -BeTrue
+        $script:X.OfflineFilteredRows | Should -Be 1
+    }
+
+    It 'counts a computer where the account is not an administrator as a finding, and not a computer that passes' {
+        @($script:X.AdminHeaders)[2] | Should -Be 'Connection'
+        $objUser = @($script:X.AdminRows | Where-Object { $_.Computer -eq 'q262-user' })[0]
+        $objOk = @($script:X.AdminRows | Where-Object { $_.Computer -eq 'q262-ok' })[0]
+        $objUser.HasFinding | Should -BeTrue
+        $objUser.Connection | Should -Be 'Fail'
+        $objOk.HasFinding | Should -BeFalse
+        @($script:X.AdminFilteredRows) | Should -Be @('q262-user')
+        $script:X.AdminStatus | Should -Match '^2 computers, 1 with a finding'
+    }
+
+    It 'shows the confirmation for a dry run and for a repair' {
+        @($script:X.TickedForRepair) | Should -Be @('q262-fix')
+        $arrCall = @($script:X.ConfirmCalls)
+        $arrCall.Count | Should -Be 2
+        $arrCall[0].DryRun | Should -BeTrue
+        $arrCall[0].Message | Should -Match '^Dry run on the ticked computers'
+        $arrCall[1].DryRun | Should -BeFalse
+        $arrCall[1].Message | Should -Match '^Repair every finding on the ticked computers'
+    }
+
+    It 'closes the log drawer at the start, shows the log when it is open, and reports a log file that is missing' {
+        $script:X.DrawerStartsClosed | Should -BeTrue
+        $script:X.LogVisibleWhenOpen | Should -BeTrue
+        $script:X.LogHasReadyLine | Should -BeTrue
+        $script:X.LogHasNewLine | Should -BeTrue
+        $script:X.OpenLogMissing | Should -BeTrue
+    }
+
+    It 'writes the report with Export Report, with the Connection result in it' {
+        $script:X.ExportEnabled | Should -BeTrue
+        @($script:X.ExportFiles) | Should -Contain 'report.html'
+        @($script:X.ExportFiles) | Should -Contain 'report.csv'
+        @($script:X.ExportFiles) | Should -Contain 'report-matrix.csv'
+        $script:X.ExportHtmlHasConnection | Should -BeTrue
     }
 }

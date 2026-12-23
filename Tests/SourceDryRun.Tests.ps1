@@ -15,12 +15,13 @@ BeforeAll {
     Import-Module -Name (Join-Path -Path $script:Root -ChildPath 'Module\ClientHealth.psd1') -Force
     # Pester can mock only a command that exists. A computer without the Dism or Storage module gets a stub for the test.
     $script:Stub = @()
-    foreach ($strName in 'Get-WindowsImage', 'Mount-DiskImage', 'Dismount-DiskImage', 'Get-Volume') {
+    foreach ($strName in 'Get-WindowsImage', 'Mount-DiskImage', 'Dismount-DiskImage', 'Get-DiskImage', 'Get-Volume') {
         if ($null -eq (Get-Command -Name $strName -ErrorAction SilentlyContinue)) {
             $script:Stub += $strName
             switch ($strName) {
                 'Get-WindowsImage' { function global:Get-WindowsImage { [CmdletBinding()] param([string]$ImagePath, [int]$Index) } }
                 'Mount-DiskImage' { function global:Mount-DiskImage { [CmdletBinding()] param([string]$ImagePath, [switch]$PassThru) } }
+                'Get-DiskImage' { function global:Get-DiskImage { [CmdletBinding()] param([string]$ImagePath) } }
                 'Dismount-DiskImage' { function global:Dismount-DiskImage { [CmdletBinding()] param([string]$ImagePath) } }
                 'Get-Volume' { function global:Get-Volume { [CmdletBinding()] param($DiskImage) } }
             }
@@ -57,6 +58,13 @@ Describe 'Test-ClientHealthSourceImage reads a WIM file' {
     }
 
     It 'accepts an image of the edition and the build of the target' {
+        $r = Test-ClientHealthSourceImage -Source $script:Wim -Build 26100 -Edition 'Core'
+        $r.Ok | Should -BeTrue
+        $r.Warning | Should -Be ''
+    }
+
+    It 'does not warn when the version has three parts and the build is the build of the target' {
+        Mock -ModuleName ClientHealth -CommandName Get-WindowsImage -ParameterFilter { $Index -gt 0 } -MockWith { [pscustomobject]@{ ImageIndex = 1; EditionId = 'Core'; Version = '10.0.26100' } }
         $r = Test-ClientHealthSourceImage -Source $script:Wim -Build 26100 -Edition 'Core'
         $r.Ok | Should -BeTrue
         $r.Warning | Should -Be ''
@@ -108,6 +116,7 @@ Describe 'Test-ClientHealthSourceImage reads an image that this computer cannot 
 
 Describe 'Test-ClientHealthSourceImage reads an ISO file' {
     BeforeAll {
+        Mock -ModuleName ClientHealth -CommandName Get-DiskImage -MockWith { [pscustomobject]@{ ImagePath = $ImagePath; Attached = $false } }
         Mock -ModuleName ClientHealth -CommandName Mount-DiskImage -MockWith { [pscustomobject]@{ ImagePath = $ImagePath } }
         # The real command takes a CIM instance of the disk image. The mock takes the object that the mock of Mount-DiskImage returns.
         Mock -ModuleName ClientHealth -CommandName Get-Volume -RemoveParameterType 'DiskImage' -MockWith ([scriptblock]::Create(('[pscustomobject]@{{ DriveLetter = ''{0}'' }}' -f $script:FreeLetter)))
@@ -122,8 +131,24 @@ Describe 'Test-ClientHealthSourceImage reads an ISO file' {
     }
 }
 
+Describe 'Test-ClientHealthSourceImage leaves an ISO file that is mounted already' {
+    BeforeAll {
+        Mock -ModuleName ClientHealth -CommandName Get-DiskImage -MockWith { [pscustomobject]@{ ImagePath = $ImagePath; Attached = $true } }
+        Mock -ModuleName ClientHealth -CommandName Mount-DiskImage -MockWith { [pscustomobject]@{ ImagePath = $ImagePath } }
+        Mock -ModuleName ClientHealth -CommandName Get-Volume -RemoveParameterType 'DiskImage' -MockWith ([scriptblock]::Create(('[pscustomobject]@{{ DriveLetter = ''{0}'' }}' -f $script:FreeLetter)))
+        Mock -ModuleName ClientHealth -CommandName Dismount-DiskImage -MockWith { }
+    }
+
+    It 'does not dismount it' {
+        $r = Test-ClientHealthSourceImage -Source $script:Iso -Build 26100 -Edition 'Core'
+        $r.Ok | Should -BeTrue
+        Should -Invoke -CommandName Dismount-DiskImage -ModuleName ClientHealth -Times 0 -Exactly
+    }
+}
+
 Describe 'Test-ClientHealthSourceImage dismounts an ISO file when the read stops' {
     BeforeAll {
+        Mock -ModuleName ClientHealth -CommandName Get-DiskImage -MockWith { [pscustomobject]@{ ImagePath = $ImagePath; Attached = $false } }
         Mock -ModuleName ClientHealth -CommandName Mount-DiskImage -MockWith { throw 'The image cannot be mounted.' }
         Mock -ModuleName ClientHealth -CommandName Dismount-DiskImage -MockWith { }
     }
