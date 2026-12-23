@@ -47,7 +47,8 @@ AfterAll {
 Describe 'Test-ClientHealthSourceImage reads a WIM file' {
     BeforeAll {
         Mock -ModuleName ClientHealth -CommandName Get-WindowsImage -MockWith {
-            if ($Index -gt 0) {
+            # Pester sets a mock variable for a bound parameter only, and Invoke-Checks.ps1 runs with StrictMode Latest. $PSBoundParameters does not hold it in a mock.
+            if ((Get-Variable -Name Index -ErrorAction Ignore) -and $Index -gt 0) {
                 if ($Index -eq 1) { [pscustomobject]@{ ImageIndex = 1; EditionId = 'Core'; Version = '10.0.26100.1' } }
                 else { [pscustomobject]@{ ImageIndex = 2; EditionId = 'Professional'; Version = '10.0.22621.1' } }
             } else {
@@ -63,8 +64,16 @@ Describe 'Test-ClientHealthSourceImage reads a WIM file' {
         $r.Warning | Should -Be ''
     }
 
+    It 'reads the image under StrictMode Latest, as Invoke-Checks.ps1 runs it' {
+        # The mock reads $Index only when the call binds it. Strict mode fails a mock that reads an unset variable.
+        Set-StrictMode -Version Latest
+        $r = Test-ClientHealthSourceImage -Source $script:Wim -Build 26100 -Edition 'Core' -WarningAction SilentlyContinue
+        $r.Ok | Should -BeTrue
+        $r.Warning | Should -Be ''
+    }
+
     It 'does not warn when the version has three parts and the build is the build of the target' {
-        Mock -ModuleName ClientHealth -CommandName Get-WindowsImage -ParameterFilter { $Index -gt 0 } -MockWith { [pscustomobject]@{ ImageIndex = 1; EditionId = 'Core'; Version = '10.0.26100' } }
+        Mock -ModuleName ClientHealth -CommandName Get-WindowsImage -ParameterFilter { [bool](Get-Variable -Name Index -ErrorAction Ignore) } -MockWith { [pscustomobject]@{ ImageIndex = 1; EditionId = 'Core'; Version = '10.0.26100' } }
         $r = Test-ClientHealthSourceImage -Source $script:Wim -Build 26100 -Edition 'Core'
         $r.Ok | Should -BeTrue
         $r.Warning | Should -Be ''
