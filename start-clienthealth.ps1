@@ -1038,7 +1038,7 @@ $script:WorkScript = {
                     foreach ($strPath in @($hashGroup.Keys)) {
                         $hashStoreRun = @{} + $hashRun
                         if ($strPath) { $hashStoreRun['CheckParameter'] = @{ ComponentStore = @{ Source = $strPath } } }
-                        $arrRepair += @(Invoke-ClientHealthRepair -Result @($hashGroup[$strPath]) -Check $arrAllCheck @hashStoreRun -WhatIf:$A.WhatIf -Confirm:$false)
+                        $arrRepair += @(Invoke-ClientHealthRepair -Result ($hashGroup[$strPath].ToArray()) -Check $arrAllCheck @hashStoreRun -WhatIf:$A.WhatIf -Confirm:$false)
                     }
                     # The warning of the read of the source goes to the row of the computer, where the window finds it.
                     foreach ($objDone in @($arrRepair | Where-Object { $_.CheckId -eq 'ComponentStore' -and $hashDryWarning.ContainsKey(([string]$_.ComputerName).ToLowerInvariant()) })) {
