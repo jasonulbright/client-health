@@ -64,25 +64,13 @@ try {
     Start-Transcript -LiteralPath $__tx -Force | Out-Null
 } catch { $null = $_ }
 
-# One argument of a command line. A value with a space, a quote or no text is put in quotes, and a quote inside it gets a backslash, so
-# that the new process reads the same text (the rules of CommandLineToArgvW). Backslashes before a quote and at the end are doubled.
-function ConvertTo-ChArgumentText {
-    param([AllowEmptyString()][string]$Value)
-    if (($Value.Length -gt 0) -and ($Value -notmatch '[\s"]')) { return $Value }
-    return ('"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"')
-}
-
 # WPF needs a single-threaded apartment. Start again in STA when this host is MTA. The parameters go along.
 if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     $psExe = (Get-Process -Id $PID).Path
-    $fwd   = New-Object -TypeName 'System.Collections.Generic.List[string]'
-    $fwd.AddRange([string[]]@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', $PSCommandPath))
-    foreach ($objPair in $PSBoundParameters.GetEnumerator()) {
-        $fwd.Add(('-{0}' -f $objPair.Key))
-        if ($objPair.Value -is [System.Management.Automation.SwitchParameter]) { continue }
-        $fwd.Add((@($objPair.Value) -join ','))
+    if (-not (Get-Command -Name Get-SuiteStaRelaunchArgument -ErrorAction SilentlyContinue)) {
+        Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath 'Lib\SuiteCommon\SuiteCommon.psd1') -Global -DisableNameChecking
     }
-    $strArgument = (@($fwd | ForEach-Object { ConvertTo-ChArgumentText -Value $_ }) -join ' ')
+    $strArgument = Get-SuiteStaRelaunchArgument -ScriptPath $PSCommandPath -BoundParameter $PSBoundParameters
     Start-Process -FilePath $psExe -ArgumentList $strArgument | Out-Null
     try { Stop-Transcript | Out-Null } catch { $null = $_ }
     exit 0
