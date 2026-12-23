@@ -120,7 +120,11 @@ $script:ActionsEnabled = $false
 $out.ConfirmCalls = @($script:ConfirmCall)
 
 # The log drawer: closed at the start, it shows the log when it is open, and the Open Log File button reports a log file that is missing.
-$out.DrawerStartsClosed = (-not [bool]$expLog.IsExpanded)
+# The start script has no variable for the drawer and its button, so the probe finds them by name.
+$expLog = $window.FindName('expLog')
+$btnOpenLog = $window.FindName('btnOpenLog')
+$out.DrawerFound = (($null -ne $expLog) -and ($null -ne $btnOpenLog))
+$out.DrawerStartsClosed = (($null -ne $expLog) -and (-not [bool]$expLog.IsExpanded))
 $expLog.IsExpanded = $true; Wait-Pump 400
 $out.LogVisibleWhenOpen = ([bool]$txtLog.IsVisible -and $txtLog.ActualHeight -gt 20)
 $out.LogHasReadyLine = ([string]$txtLog.Text -match 'Client Health ready')
@@ -293,6 +297,7 @@ Describe 'A computer that does not answer, and an account that is not an adminis
     }
 
     It 'closes the log drawer at the start' {
+        $script:X.DrawerFound | Should -BeTrue
         $script:X.DrawerStartsClosed | Should -BeTrue
     }
 
