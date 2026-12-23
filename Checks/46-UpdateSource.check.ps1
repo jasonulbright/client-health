@@ -49,6 +49,29 @@ function Get-ChWantedSource {
     $strWanted.Trim().TrimEnd('/')
 }
 
+function Test-ChUpdateSource {
+    # An empty text when the wanted source can go into the policy, else the reason. The source must be a web address with
+    # the scheme http or https, with no user name, no query and no fragment. The setting AllowedUpdateHost (host name
+    # patterns) limits the hosts. The setting RequireHttps allows only https.
+    param([string]$Url)
+    $objUri = $null
+    if ((-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$objUri)) -or ($Url -match '[\x00-\x20\x7F]')) { return 'it is not a web address' }
+    if (@('http', 'https') -notcontains $objUri.Scheme) { return 'its scheme is not http or https' }
+    if ([bool]$Settings['RequireHttps'] -and ($objUri.Scheme -ne 'https')) { return 'its scheme is not https' }
+    if ($objUri.UserInfo -or $objUri.Query -or $objUri.Fragment) { return 'it has a user name, a query or a fragment' }
+    $arrAllowed = @($Settings['AllowedUpdateHost'] | Where-Object -FilterScript { $_ })
+    if (($arrAllowed.Count -gt 0) -and (@($arrAllowed | Where-Object -FilterScript { $objUri.Host -like $_ }).Count -eq 0)) { return 'its host is not in the setting AllowedUpdateHost' }
+    ''
+}
+
+function Get-ChShownText {
+    # A text from the client or from a setting, safe to show: no control characters, at most 100 characters.
+    param([string]$Text)
+    $strClean = $Text -replace '[^\x20-\x7E]', '?'
+    if ($strClean.Length -gt 100) { $strClean = $strClean.Substring(0, 100) }
+    $strClean
+}
+
 function Get-ChMissingClass {
     # The update classes without a scan source value, when the scan source policy is on.
     if ((Get-ChPolicyValue -Key "$strRoot\AU" -Name 'UseUpdateClassPolicySource') -ne 1) { return }
@@ -67,6 +90,12 @@ try {
     $strWanted = Get-ChWantedSource
 } catch {
     return [pscustomobject]@{ Status = 'Error'; Message = 'The client did not answer, so the wanted source is not known.'; ErrorText = [string]$_.Exception.Message; CanRepair = $false; Wanted = '' }
+}
+if ($strWanted) {
+    $strRefusal = Test-ChUpdateSource -Url $strWanted
+    if ($strRefusal) {
+        return [pscustomobject]@{ Status = 'NotRun'; Message = ('Not checked: the wanted update source "{0}" is not accepted, because {1}.' -f (Get-ChShownText -Text $strWanted), $strRefusal); CanRepair = $false; Wanted = '' }
+    }
 }
 $strServer = ([string](Get-ChPolicyValue -Key $strRoot -Name 'WUServer')).TrimEnd('/')
 $strStatusServer = ([string](Get-ChPolicyValue -Key $strRoot -Name 'WUStatusServer')).TrimEnd('/')
@@ -115,6 +144,10 @@ try {
 }
 if (-not $strWanted) {
     return [pscustomobject]@{ Status = 'NotRun'; Message = 'Not repaired: no wanted source is known.' }
+}
+$strRefusal = Test-ChUpdateSource -Url $strWanted
+if ($strRefusal) {
+    return [pscustomobject]@{ Status = 'NotRun'; Message = ('Not repaired: the wanted update source "{0}" is not accepted, because {1}.' -f (Get-ChShownText -Text $strWanted), $strRefusal) }
 }
 if ($Settings.WhatIf) {
     return [pscustomobject]@{
@@ -174,8 +207,12 @@ if (($strWanted -and ($strNow -ine $strWanted)) -or (@(Get-ChMissingClass).Count
     Default = $true
     DetectsProblems = $true
     # UpdateServer: the wanted WSUS URL for a computer whose client does not manage software updates.
+    # AllowedUpdateHost: host name patterns (for example 'sup01.contoso.com' or '*.contoso.com'). When it is not empty, the wanted
+    # source must have one of these hosts. RequireHttps: only an https source is written.
     Settings = @{
         UpdateServer = ''
+        AllowedUpdateHost = @()
+        RequireHttps = $false
     }
     Retest = $true
     RepairDescription = 'Set WUServer, WUStatusServer and UseWUServer to the software update point, remove an incomplete scan source policy, restart Windows Update and start a scan.'

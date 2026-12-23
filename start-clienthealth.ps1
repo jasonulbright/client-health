@@ -64,6 +64,14 @@ try {
     Start-Transcript -LiteralPath $__tx -Force | Out-Null
 } catch { $null = $_ }
 
+# One argument of a command line. A value with a space, a quote or no text is put in quotes, and a quote inside it gets a backslash, so
+# that the new process reads the same text (the rules of CommandLineToArgvW). Backslashes before a quote and at the end are doubled.
+function ConvertTo-ChArgumentText {
+    param([AllowEmptyString()][string]$Value)
+    if (($Value.Length -gt 0) -and ($Value -notmatch '[\s"]')) { return $Value }
+    return ('"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"')
+}
+
 # WPF needs a single-threaded apartment. Start again in STA when this host is MTA. The parameters go along.
 if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     $psExe = (Get-Process -Id $PID).Path
@@ -74,7 +82,7 @@ if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
         if ($objPair.Value -is [System.Management.Automation.SwitchParameter]) { continue }
         $fwd.Add((@($objPair.Value) -join ','))
     }
-    $strArgument = (@($fwd | ForEach-Object { if ($_ -match '\s') { '"{0}"' -f $_ } else { $_ } }) -join ' ')
+    $strArgument = (@($fwd | ForEach-Object { ConvertTo-ChArgumentText -Value $_ }) -join ' ')
     Start-Process -FilePath $psExe -ArgumentList $strArgument | Out-Null
     try { Stop-Transcript | Out-Null } catch { $null = $_ }
     exit 0
@@ -562,7 +570,30 @@ function Write-ActionLog {
     $strFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($strFull))
     $strText = (@(ConvertTo-ActionLogLine -Record $Record -IncludeDetail) -join "`r`n") + "`r`n"
-    [System.IO.File]::AppendAllText($strFull, $strText, (New-Object -TypeName 'System.Text.UTF8Encoding' -ArgumentList $false))
+    $arrByte = (New-Object -TypeName 'System.Text.UTF8Encoding' -ArgumentList $false).GetBytes($strText)
+    # Another instance of the tool can write the file at the same time. The file is opened with shared write access, and a
+    # failed open is tried again, so that no audit line is lost.
+    # Windows PowerShell opens the file with the right to append data only, so that two writers cannot overwrite each other.
+    # PowerShell 7 has no such constructor, and its append mode does the same.
+    $boolAppendRight = ($null -ne [System.IO.FileStream].GetConstructor(@([string], [System.IO.FileMode], [System.Security.AccessControl.FileSystemRights], [System.IO.FileShare], [int], [System.IO.FileOptions])))
+    for ($intTry = 1; $intTry -le 5; $intTry++) {
+        $objStream = $null
+        try {
+            if ($boolAppendRight) {
+                $objStream = New-Object -TypeName 'System.IO.FileStream' -ArgumentList $strFull, ([System.IO.FileMode]::Append), ([System.Security.AccessControl.FileSystemRights]::AppendData), ([System.IO.FileShare]::ReadWrite), 4096, ([System.IO.FileOptions]::None)
+            } else {
+                $objStream = New-Object -TypeName 'System.IO.FileStream' -ArgumentList $strFull, ([System.IO.FileMode]::Append), ([System.IO.FileAccess]::Write), ([System.IO.FileShare]::ReadWrite)
+            }
+            $objStream.Write($arrByte, 0, $arrByte.Length)
+            $objStream.Flush()
+            break
+        } catch [System.IO.IOException] {
+            if ($intTry -eq 5) { throw }
+            Start-Sleep -Milliseconds (50 * $intTry)
+        } finally {
+            if ($null -ne $objStream) { $objStream.Dispose() }
+        }
+    }
     return $strFull
 }
 
@@ -705,10 +736,18 @@ function New-StatusColumn {
     return $objColumn
 }
 
-function Get-RepairRow {
-    # The newest results of one computer that have an automatic repair. An on-demand action (Available) is not a finding.
-    param([Parameter(Mandatory)][string]$Computer)
-    return @($script:Latest.Values | Where-Object { $_.ComputerName -eq $Computer -and $_.CanRepair -and $_.Status -ne 'Available' })
+function Get-RepairRowIndex {
+    # The newest results with an automatic repair, grouped by computer in one pass. Update-MatrixCore reads this for each
+    # computer, so a search of all results for each computer would make the work grow with the square of the computers.
+    $hashIndex = @{}
+    foreach ($objRow in @($script:Latest.Values)) {
+        if ($objRow.CanRepair -and $objRow.Status -ne 'Available') {
+            $strKey = [string]$objRow.ComputerName
+            if (-not $hashIndex.ContainsKey($strKey)) { $hashIndex[$strKey] = New-Object -TypeName 'System.Collections.Generic.List[object]' }
+            $hashIndex[$strKey].Add($objRow)
+        }
+    }
+    return $hashIndex
 }
 
 function Add-ResultRow {
@@ -773,9 +812,10 @@ function Update-MatrixCore {
     }
     if ($arrLine.Count -eq 0) { $script:BulkTick = $false; $gridMatrix.ItemsSource = $tblMatrix.DefaultView; return }
 
+    $hashRepairRow = Get-RepairRowIndex
     foreach ($objLine in $arrLine) {
         $strComputer = [string]$objLine.ComputerName
-        $boolCanRepair = (@(Get-RepairRow -Computer $strComputer).Count -gt 0)
+        $boolCanRepair = $hashRepairRow.ContainsKey($strComputer)
         $boolSelected = $boolCanRepair
         if ($hashTick.ContainsKey($strComputer)) { $boolSelected = $boolCanRepair -and $hashTick[$strComputer] }
         $listSearch = New-Object -TypeName 'System.Collections.Generic.List[string]'
@@ -949,6 +989,14 @@ function Start-BackgroundWork {
         }
     })
     $script:BgTimer.Start()
+}
+
+# Waits until the background work has ended, or until the time is over. Returns $true when the work has ended.
+function Wait-BackgroundWorkEnd {
+    param([int]$Seconds = 30)
+    $dtmLimit = (Get-Date).AddSeconds($Seconds)
+    while (($null -ne $script:BgState) -and (-not [bool]$script:BgState['Done']) -and ((Get-Date) -lt $dtmLimit)) { Start-Sleep -Milliseconds 250 }
+    return (($null -eq $script:BgState) -or [bool]$script:BgState['Done'])
 }
 
 # Cancel asks the engine to stop. The run stops before the next check, and a check that runs now finishes. A repair changes the
@@ -1175,7 +1223,8 @@ function Invoke-Repair {
         return
     }
     $arrComputer = @(Get-TickedComputer)
-    $arrRow = @($arrComputer | ForEach-Object { Get-RepairRow -Computer $_ })
+    $hashRepairRow = Get-RepairRowIndex
+    $arrRow = @($arrComputer | ForEach-Object { if ($hashRepairRow.ContainsKey([string]$_)) { $hashRepairRow[[string]$_] } })
     if ($arrRow.Count -eq 0) {
         Set-StatusText 'The ticked computers have no repairable finding.'
         return
@@ -2109,6 +2158,9 @@ $window.Add_Closing({
     }
     $script:WindowClosing = $true
     if ($script:IsBusy -and $script:BgState) { $script:BgState['Cancel'] = $true }
+    # The run ends at its next step, and its finally block removes the copies of the source from the targets. The runspace is
+    # closed after a short wait, so that the close does not cut that block off.
+    if ($script:IsBusy -and $script:BgState) { $null = Wait-BackgroundWorkEnd -Seconds 30 }
     if ($script:ActionRun) {
         # The end of this script decides whether the process needs an explicit exit (see the end of this script).
         $script:ClosedWithOpenRun = $true
@@ -2116,6 +2168,7 @@ $window.Add_Closing({
         if ($script:BgState -and $script:BgState['SourceCopied'] -and (@($script:BgState['SourceCopied']).Count -gt 0)) {
             $arrCloseDetail = @(('A copy of the repair source can stay below the Windows folder on {0}, in a folder named ClientHealthSource-*.' -f (@($script:BgState['SourceCopied']) -join ', ')))
         }
+        $arrCloseDetail += 'A copy of the client install source can stay below the Windows folder on a computer of the run, in a folder named ClientHealthSetup-*. The next repair of the tool removes it.'
         try {
             $recClosed = New-ActionRecord -Action 'Repair' -Computer ([string]$script:ActionRun.ComputerName) -DryRun ([bool]$script:ActionRun.DryRun) -Outcome 'CLOSED' -ActionId ([string]$script:ActionRun.ActionId) `
                 -Summary 'The window closed while this run was open. The tool stopped waiting for it. The run can stop before it is complete. The result is not known.' -Step @(('The run started at {0}.' -f $script:ActionRun.StartedAt)) `

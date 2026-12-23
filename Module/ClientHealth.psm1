@@ -949,9 +949,11 @@ function ConvertTo-ClientHealthMatrix {
     }
     $hashCell = @{}
     $listComputer = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    # A set, not a list search: a list search for each row makes the work grow with the square of the computers.
+    $setComputer = New-Object -TypeName 'System.Collections.Generic.HashSet[string]' -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($objRow in $arrRow) {
         $strComputer = [string]$objRow.ComputerName
-        if ($listComputer -notcontains $strComputer) {
+        if ($setComputer.Add($strComputer)) {
             $listComputer.Add($strComputer)
         }
         $hashCell[('{0}|{1}' -f $strComputer, $objRow.CheckId)] = $objRow
@@ -998,6 +1000,7 @@ function Test-ClientHealthConnection {
     $hashInvoke = @{
         ComputerName = $ComputerName
         ThrottleLimit = $ThrottleLimit
+        SessionOption = (New-ClientHealthSessionOption)
         ErrorAction = 'SilentlyContinue'
         ErrorVariable = 'arrConnectError'
         ScriptBlock = {
@@ -1103,6 +1106,193 @@ function Invoke-ClientHealthSiteQuery {
     }
 }
 
+function New-ClientHealthSessionOption {
+    # The options of a WinRM session. A computer that does not accept the connection ends the attempt after 30 seconds, not
+    # after the default of 3 minutes. The time that a command can run is not limited here: a repair such as DISM runs long,
+    # and the scripts limit each native command themselves.
+    [CmdletBinding()]
+    [OutputType([object])]
+    param()
+    return (New-PSSessionOption -OpenTimeout 30000)
+}
+
+#region Alternate credential guard
+# A wrong password for the alternate account must not be sent to every target: each failed logon counts for the lockout of
+# the account in Active Directory, and every other tool that uses the account fails when it is locked. The scan sends the
+# credential to one target first and stops at a refused logon. A target that refused the credential is not tried again in
+# this session with the same credential. The list is in the application domain, so every runspace of the window sees it.
+# The same design as the credential guard of Device Inspector.
+
+$script:CredentialStateKey = 'ClientHealth.CredentialState.2026.12.23'
+
+function Get-ClientHealthCredentialState {
+    $objDomain = [System.AppDomain]::CurrentDomain
+    $objState = $objDomain.GetData($script:CredentialStateKey)
+    if ($null -eq $objState) {
+        $objDomain.SetData($script:CredentialStateKey, [hashtable]::Synchronized(@{ Refused = [hashtable]::Synchronized(@{}) }))
+        $objState = $objDomain.GetData($script:CredentialStateKey)
+    }
+    return $objState
+}
+
+function Clear-ClientHealthCredentialState {
+    # Forgets every target that refused a credential.
+    [CmdletBinding()]
+    param()
+    (Get-ClientHealthCredentialState)['Refused'].Clear()
+}
+
+function Get-ClientHealthCredentialKey {
+    param([string]$ComputerName, [System.Management.Automation.PSCredential]$Credential)
+    $strName = $ComputerName.Trim().TrimEnd('.').ToLowerInvariant()
+    $objAddress = $null
+    # The full name and the short name of a computer are one target. An IP address is kept whole.
+    if (-not [System.Net.IPAddress]::TryParse($strName, [ref]$objAddress)) { $strName = $strName.Split('.')[0] }
+    '{0}|{1}' -f $strName, $Credential.UserName.ToLowerInvariant()
+}
+
+function Test-ClientHealthLogonFailureText {
+    # True when the text of an error says that Windows refused the account: a wrong user name or password, a locked or
+    # disabled account, or an expired password.
+    param([string]$Text)
+    foreach ($strPattern in @('logon failure', 'logon attempt failed', 'user name or password is incorrect',
+            'unknown user name or bad password', 'password is not correct', 'account is currently disabled', 'account has been locked',
+            'account is locked', 'account has expired', 'currently locked out', 'password has expired', 'password must be changed',
+            'account restrictions', 'logon hours', 'preauthentication failed', '0x8007052e', '0x80070775', '0x80070533', '0x80070532',
+            '0x80070531', '0x80070530', '0x8009030c')) {
+        if ($Text.IndexOf($strPattern, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+    return $false
+}
+
+function Test-ClientHealthAccessDeniedText {
+    # True when the text of an error says access is denied. WinRM says this for a wrong password, and also for a correct account
+    # that is not an administrator on that computer. One answer alone does not show which.
+    param([string]$Text)
+    foreach ($strPattern in @('access is denied', 'access denied', '0x80070005', 'WBEM_E_ACCESS_DENIED', 'AccessDenied')) {
+        if ($Text.IndexOf($strPattern, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+    return $false
+}
+
+function Get-ClientHealthErrorText {
+    # The messages of an error record and of its inner exceptions, in one text.
+    param($ErrorRecord)
+    $listText = New-Object -TypeName 'System.Collections.Generic.List[string]'
+    $objException = $null
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) {
+        $listText.Add([string]$ErrorRecord.FullyQualifiedErrorId)
+        $objException = $ErrorRecord.Exception
+    } elseif ($ErrorRecord -is [System.Exception]) {
+        $objException = $ErrorRecord
+    } else {
+        $listText.Add([string]$ErrorRecord)
+    }
+    $intDepth = 0
+    while (($null -ne $objException) -and ($intDepth -lt 6)) {
+        $listText.Add([string]$objException.Message)
+        if ($objException -is [System.UnauthorizedAccessException]) { $listText.Add('access denied') }
+        $objException = $objException.InnerException
+        $intDepth++
+    }
+    return ($listText -join ' ')
+}
+
+function Get-ClientHealthRefusedText {
+    # The error text of an earlier refusal of this credential on this computer, or an empty text. A credential that the
+    # operator entered again is another object, so the earlier refusal does not count for it.
+    param([string]$ComputerName, [System.Management.Automation.PSCredential]$Credential)
+    $hashRefused = (Get-ClientHealthCredentialState)['Refused']
+    $strKey = Get-ClientHealthCredentialKey -ComputerName $ComputerName -Credential $Credential
+    if (-not $hashRefused.ContainsKey($strKey)) { return '' }
+    $objEntry = $hashRefused[$strKey]
+    if ([object]::ReferenceEquals($objEntry.Credential.Target, $Credential)) { return [string]$objEntry.Text }
+    $hashRefused.Remove($strKey)
+    return ''
+}
+
+function Register-ClientHealthRefusal {
+    param([string]$ComputerName, [System.Management.Automation.PSCredential]$Credential, [string]$Text)
+    $hashRefused = (Get-ClientHealthCredentialState)['Refused']
+    $hashRefused[(Get-ClientHealthCredentialKey -ComputerName $ComputerName -Credential $Credential)] = [pscustomobject]@{
+        Credential = (New-Object -TypeName 'System.WeakReference' -ArgumentList $Credential)
+        Text = $Text
+    }
+}
+
+function Test-ClientHealthCredential {
+    <#
+    .SYNOPSIS
+        Tests the alternate credential on one target before a run sends it to all targets.
+
+    .DESCRIPTION
+        Opens one WinRM run on the first target. A target that does not answer for another reason (it is off, or the name
+        does not resolve) does not use the credential, so the function tries the next target, up to MaxTarget targets. It
+        stops at the first refused logon and records the target, so that no other attempt is made.
+
+    .OUTPUTS
+        PSCustomObject with Status (Accepted, Refused or Unknown), ComputerName (the target that decided) and Reason (the
+        text of the error of a refused logon).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$ComputerName,
+        [Parameter(Mandatory = $true)]
+        [System.Management.Automation.PSCredential]$Credential,
+        [int]$MaxTarget = 3
+    )
+    $intTried = 0
+    $intDenied = 0
+    foreach ($strName in $ComputerName) {
+        if ($intTried -ge $MaxTarget) { break }
+        $intTried++
+        try {
+            $null = Invoke-Command -ComputerName $strName -Credential $Credential -ScriptBlock { $true } -SessionOption (New-ClientHealthSessionOption) -ErrorAction Stop
+            return [pscustomobject]@{ Status = 'Accepted'; ComputerName = $strName; Reason = '' }
+        } catch {
+            $strText = Get-ClientHealthErrorText -ErrorRecord $_
+            if (Test-ClientHealthLogonFailureText -Text $strText) {
+                Register-ClientHealthRefusal -ComputerName $strName -Credential $Credential -Text $strText
+                return [pscustomobject]@{ Status = 'Refused'; ComputerName = $strName; Reason = $strText }
+            }
+            if (Test-ClientHealthAccessDeniedText -Text $strText) {
+                # A wrong password and a correct account that is not an administrator there give the same answer. The run
+                # stops at the second computer that answers so, and each of them is not tried again.
+                Register-ClientHealthRefusal -ComputerName $strName -Credential $Credential -Text $strText
+                $intDenied++
+                if ($intDenied -ge 2) {
+                    return [pscustomobject]@{ Status = 'Refused'; ComputerName = $strName; Reason = $strText }
+                }
+            }
+        }
+    }
+    return [pscustomobject]@{ Status = 'Unknown'; ComputerName = ''; Reason = '' }
+}
+
+#endregion
+
+function ConvertTo-ClientHealthCsvText {
+    # A text that starts with = + - @ or a control character runs as a formula when Excel opens the CSV file. A single quote
+    # in front of it makes it text. The text comes from the computers that the tool checks, so it is not trusted.
+    param([AllowNull()][object]$Value)
+    if ($Value -isnot [string]) { return $Value }
+    if ($Value -match '^[=+\-@\t\r]') { return ("'" + $Value) }
+    return $Value
+}
+
+function ConvertTo-ClientHealthCsvRow {
+    # A copy of a row with the formula text of each string value made safe.
+    param([Parameter(ValueFromPipeline = $true)][object]$Row)
+    process {
+        $hashOut = [ordered]@{}
+        foreach ($objProperty in $Row.PSObject.Properties) {
+            $hashOut[$objProperty.Name] = ConvertTo-ClientHealthCsvText -Value $objProperty.Value
+        }
+        [pscustomobject]$hashOut
+    }
+}
+
 function Get-ClientHealthSiteValue {
     <#
     .SYNOPSIS
@@ -1183,7 +1373,8 @@ function Copy-ClientHealthSetup {
         [string]$FolderName,
         [string[]]$ComputerName = @(),
         [System.Management.Automation.PSCredential]$Credential,
-        [switch]$SetupFileOnly
+        [switch]$SetupFileOnly,
+        [hashtable]$State
     )
     $sbFolder = {
         param([string]$Name)
@@ -1236,7 +1427,9 @@ function Copy-ClientHealthSetup {
             return $hashFailed
         }
         foreach ($strName in $ComputerName) {
-            $hashSession = @{ ComputerName = $strName; ErrorAction = 'Stop' }
+            # The copy runs for one computer after the other. Cancel stops it before the next computer.
+            if (Test-ClientHealthCancel -State $State) { $hashFailed[$strName.ToLowerInvariant()] = 'Cancelled.'; continue }
+            $hashSession = @{ ComputerName = $strName; SessionOption = (New-ClientHealthSessionOption); ErrorAction = 'Stop' }
             if ($null -ne $Credential) {
                 $hashSession['Credential'] = $Credential
             }
@@ -1286,7 +1479,7 @@ function Remove-ClientHealthSetup {
         & $sbRemove $FolderName
         return
     }
-    $hashInvoke = @{ ComputerName = $ComputerName; ScriptBlock = $sbRemove; ArgumentList = $FolderName; ErrorAction = 'SilentlyContinue' }
+    $hashInvoke = @{ ComputerName = $ComputerName; ScriptBlock = $sbRemove; ArgumentList = $FolderName; SessionOption = (New-ClientHealthSessionOption); ErrorAction = 'SilentlyContinue' }
     if ($null -ne $Credential) {
         $hashInvoke['Credential'] = $Credential
     }
@@ -1431,7 +1624,7 @@ function Copy-ClientHealthSource {
         $objShare = $null
         try {
             Write-ClientHealthStep -State $State -Text ('Connecting to {0}.' -f $strName)
-            $hashWin = @{ ComputerName = $strName; ScriptBlock = { $env:windir }; ErrorAction = 'Stop' }
+            $hashWin = @{ ComputerName = $strName; ScriptBlock = { $env:windir }; SessionOption = (New-ClientHealthSessionOption); ErrorAction = 'Stop' }
             if ($null -ne $Credential) { $hashWin['Credential'] = $Credential }
             $strWindir = [string](Invoke-Command @hashWin)
             $objShare = Connect-ClientHealthAdminShare -ComputerName $strName -Credential $Credential -DriveName $strDrive
@@ -1684,6 +1877,7 @@ function Invoke-ClientHealthBlock {
             ScriptBlock = $ScriptBlock
             ArgumentList = @(, $Settings)
             ThrottleLimit = $ThrottleLimit
+            SessionOption = (New-ClientHealthSessionOption)
             ErrorAction = 'SilentlyContinue'
             ErrorVariable = 'arrRunError'
         }
@@ -1723,7 +1917,8 @@ function Invoke-ClientHealthCheckRun {
         [System.Management.Automation.PSCredential]$Credential,
         [int]$ThrottleLimit = 32,
         [hashtable]$CheckParameter,
-        [hashtable]$Site
+        [hashtable]$Site,
+        [hashtable]$State
     )
     $boolLocal = ($ComputerName.Count -eq 0)
     $arrTarget = @($ComputerName)
@@ -1827,7 +2022,7 @@ function Invoke-ClientHealthCheckRun {
     # The identity that another computer has now, so that a Compare can confirm what the site says about it.
     $sbProbe = {
         param([string]$Name)
-        $hashProbe = @{ ComputerName = $Name; ErrorAction = 'Stop' }
+        $hashProbe = @{ ComputerName = $Name; SessionOption = (New-ClientHealthSessionOption); ErrorAction = 'Stop' }
         if ($null -ne $Credential) {
             $hashProbe['Credential'] = $Credential
         }
@@ -1903,7 +2098,7 @@ function Invoke-ClientHealthCheckRun {
         if ($Mode -eq 'Repair') {
             $strStage = $strFolderName
             $hashFailed = Copy-ClientHealthSetup -Source ([string]$hashSettings[$Check.Stage]) -FolderName $strStage -ComputerName $arrStage `
-                -Credential $Credential -SetupFileOnly:([bool][string]$hashSettings['ManagementPoint'])
+                -Credential $Credential -SetupFileOnly:([bool][string]$hashSettings['ManagementPoint']) -State $State
             # A computer with a part of the files gets no repair.
             foreach ($strName in @($arrTarget | Where-Object -FilterScript { $hashFailed.ContainsKey($_.ToLowerInvariant()) })) {
                 New-ClientHealthResult -ComputerName $strName -Check $Check -Mode $Mode -Status 'RepairFailed' -ExitCode $script:ExitCodeFromStatus['RepairFailed'] `
@@ -1917,11 +2112,15 @@ function Invoke-ClientHealthCheckRun {
             }
         }
     }
-    $objRun = Invoke-ClientHealthBlock -ScriptBlock $sbRun -Settings $hashSettings -ComputerName $arrRun -Credential $Credential -ThrottleLimit $ThrottleLimit
-    $hashError = $objRun.Error
-    if ($strStage) {
-        Remove-ClientHealthSetup -FolderName $strStage -ComputerName $arrStage -Credential $Credential
+    try {
+        $objRun = Invoke-ClientHealthBlock -ScriptBlock $sbRun -Settings $hashSettings -ComputerName $arrRun -Credential $Credential -ThrottleLimit $ThrottleLimit
+    } finally {
+        # The copied install source is removed also when the run stops with an error.
+        if ($strStage) {
+            Remove-ClientHealthSetup -FolderName $strStage -ComputerName $arrStage -Credential $Credential
+        }
     }
+    $hashError = $objRun.Error
     foreach ($strName in $arrTarget) {
         $objAnswer = $objRun.Answer | Where-Object -FilterScript { [string](Get-ClientHealthValue -InputObject $_ -Name 'PSComputerName') -eq $strName } | Select-Object -Last 1
         if (($null -ne $objAnswer) -and ($Mode -eq 'Check') -and ($Check.Compare -is [scriptblock])) {
@@ -1994,6 +2193,42 @@ function Invoke-ClientHealthScan {
 
     $arrReady = @()
     if (-not $boolLocal) {
+        if ($null -ne $Credential) {
+            # A refused logon counts for the lockout of the account. A computer that refused this credential earlier is not
+            # tried again, and the credential goes to one computer before it goes to all of them.
+            $arrNext = @()
+            foreach ($strTarget in $arrTarget) {
+                $strEarlier = Get-ClientHealthRefusedText -ComputerName $strTarget -Credential $Credential
+                if ($strEarlier) {
+                    New-ClientHealthResult -ComputerName $strTarget -CheckId 'Connection' -CheckName 'Connection' -Status 'NotRun' -ExitCode 3 `
+                        -Finding 'Not tried: this computer refused the alternate credential earlier. Set the credential again to try again.' -Reason $strEarlier
+                } else {
+                    $arrNext += $strTarget
+                }
+            }
+            $arrTarget = @($arrNext)
+            if ($arrTarget.Count -eq 0) {
+                Write-ClientHealthStep -State $State -Text 'Every computer refused the alternate credential earlier. Nothing was tried.'
+                return
+            }
+            if ($arrTarget.Count -gt 1) {
+                Write-ClientHealthStep -State $State -Text 'Testing the alternate credential on one computer first.'
+                $objGate = Test-ClientHealthCredential -ComputerName $arrTarget -Credential $Credential
+                if ($objGate.Status -eq 'Refused') {
+                    foreach ($strTarget in $arrTarget) {
+                        if ($strTarget -eq $objGate.ComputerName) {
+                            New-ClientHealthResult -ComputerName $strTarget -CheckId 'Connection' -CheckName 'Connection' -Status 'Error' -ExitCode 2 `
+                                -Finding 'This computer refused the alternate credential. The scan stopped, so that the account does not lock. The log file has the reason.' -Reason $objGate.Reason
+                        } else {
+                            New-ClientHealthResult -ComputerName $strTarget -CheckId 'Connection' -CheckName 'Connection' -Status 'NotRun' -ExitCode 3 `
+                                -Finding ('Not tried: {0} refused the alternate credential. Check the account, then scan again.' -f $objGate.ComputerName)
+                        }
+                    }
+                    Write-ClientHealthStep -State $State -Text ('{0} refused the alternate credential. The scan stopped before it tried the other computers.' -f $objGate.ComputerName)
+                    return
+                }
+            }
+        }
         Write-ClientHealthStep -State $State -Text ('Connection test on {0}.' -f (Get-ClientHealthCountText -Count $arrTarget.Count -Noun 'computer'))
         foreach ($objConnection in @(Test-ClientHealthConnection -ComputerName $arrTarget -Credential $Credential -ThrottleLimit $ThrottleLimit)) {
             if ($objConnection.Reachable) {
@@ -2003,6 +2238,9 @@ function Invoke-ClientHealthScan {
                         -Finding 'The account is not an administrator on this computer. Most checks return NotRun.' -Detail $objConnection
                 }
             } else {
+                if (($null -ne $Credential) -and (Test-ClientHealthLogonFailureText -Text ([string]$objConnection.Reason))) {
+                    Register-ClientHealthRefusal -ComputerName $objConnection.ComputerName -Credential $Credential -Text ([string]$objConnection.Reason)
+                }
                 New-ClientHealthResult -ComputerName $objConnection.ComputerName -CheckId 'Connection' -CheckName 'Connection' -Status 'Unreachable' -ExitCode 4 `
                     -Finding $objConnection.Message -Detail $objConnection -Reason ([string]$objConnection.Reason)
             }
@@ -2022,7 +2260,7 @@ function Invoke-ClientHealthScan {
         }
         Write-ClientHealthStep -State $State -Text ('Check {0} of {1}: {2}' -f $intIndex, $Check.Count, $objCheck.Name)
         Write-Progress -Activity 'Client Health Scan' -Status $objCheck.Name -PercentComplete ([int](100 * ($intIndex - 1) / $Check.Count))
-        Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrReady -Mode 'Check' -Credential $Credential -ThrottleLimit $ThrottleLimit -CheckParameter $CheckParameter -Site $hashSite
+        Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrReady -Mode 'Check' -Credential $Credential -ThrottleLimit $ThrottleLimit -CheckParameter $CheckParameter -Site $hashSite -State $State
     }
     Write-Progress -Activity 'Client Health Scan' -Completed
     Write-ClientHealthStep -State $State -Text 'Scan complete.'
@@ -2086,7 +2324,7 @@ function Invoke-ClientHealthRepair {
         $strAction = $objCheck.RepairDescription
         if ($boolWhatIf -or $PSCmdlet.ShouldProcess($strTargetText, ('{0}: {1}' -f $objCheck.Name, $strAction))) {
             Write-ClientHealthStep -State $State -Text ('{0} on {1}' -f $objCheck.Name, $strTargetText)
-            Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrName -Mode $strMode -Credential $Credential -ThrottleLimit $ThrottleLimit -CheckParameter $CheckParameter -Site $hashSite
+            Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrName -Mode $strMode -Credential $Credential -ThrottleLimit $ThrottleLimit -CheckParameter $CheckParameter -Site $hashSite -State $State
         }
     }
     Write-ClientHealthStep -State $State -Text 'Repair complete.'
@@ -2173,10 +2411,10 @@ function Export-ClientHealthReport {
         $strFile = ('{0}.{1}' -f $strBase, $strFormat.ToLowerInvariant())
         switch ($strFormat) {
             'Csv' {
-                $arrFlat | Export-Csv -LiteralPath $strFile -NoTypeInformation -Encoding UTF8
+                @($arrFlat | ConvertTo-ClientHealthCsvRow) | Export-Csv -LiteralPath $strFile -NoTypeInformation -Encoding UTF8
                 if ($arrMatrix.Count -gt 0) {
                     $strMatrixFile = ('{0}-matrix.csv' -f $strBase)
-                    $arrMatrix | Export-Csv -LiteralPath $strMatrixFile -NoTypeInformation -Encoding UTF8
+                    @($arrMatrix | ConvertTo-ClientHealthCsvRow) | Export-Csv -LiteralPath $strMatrixFile -NoTypeInformation -Encoding UTF8
                     $strMatrixFile
                 }
             }

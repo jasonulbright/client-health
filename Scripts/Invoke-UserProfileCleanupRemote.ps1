@@ -57,6 +57,10 @@
 .PARAMETER Remove
     Remove the items. Without it, the run only lists them.
 
+.PARAMETER TimeoutMinutes
+    Most minutes that the cleanup can run on one computer. A run that is longer is stopped, its temporary folder is removed
+    and the computer gets the status Error. Default: 60.
+
 .PARAMETER LogPath
     Log file on the target. Default: the default of Invoke-UserProfileCleanup.ps1.
 
@@ -97,6 +101,9 @@ param (
     [string[]]$Scope = @('StaleProfile', 'OrphanRegistration', 'OrphanProfileGuid', 'OrphanFolder'),
 
     [switch]$Remove,
+
+    [ValidateRange(1, 1440)]
+    [int]$TimeoutMinutes = 60,
 
     [string]$LogPath
 )
@@ -202,6 +209,7 @@ end {
         $hashSession = @{
             ComputerName = $arrName
             ThrottleLimit = $ThrottleLimit
+            SessionOption = (New-PSSessionOption -OpenTimeout 30000)
             ErrorAction = 'SilentlyContinue'
             ErrorVariable = 'arrSessionError'
         }
@@ -240,7 +248,8 @@ end {
                         $strFolder
                     }
                     Copy-Item -LiteralPath $strInvoke, $strEngine -Destination $strRemoteFolder -ToSession $objSession -ErrorAction Stop
-                    $objRun = Invoke-Command -Session $objSession -ErrorAction Stop -ArgumentList $strRemoteFolder, $hashArg -ScriptBlock {
+                    # The run is a job, so that one computer cannot hold the others for more than TimeoutMinutes.
+                    $objJob = Invoke-Command -Session $objSession -AsJob -ArgumentList $strRemoteFolder, $hashArg -ScriptBlock {
                         param([string]$Folder, [hashtable]$Argument)
                         Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction SilentlyContinue
                         $global:LASTEXITCODE = 0
@@ -257,6 +266,24 @@ end {
                             ExitCode = $intCode
                             Output = $arrOut
                         }
+                    }
+                    if ($null -eq (Wait-Job -Job $objJob -Timeout (60 * $TimeoutMinutes))) {
+                        Stop-Job -Job $objJob
+                        Remove-Job -Job $objJob -Force
+                        try {
+                            Invoke-Command -Session $objSession -ErrorAction Stop -ArgumentList $strRemoteFolder -ScriptBlock {
+                                param([string]$Folder)
+                                Remove-Item -LiteralPath $Folder -Recurse -Force -ErrorAction SilentlyContinue
+                            }
+                        } catch {
+                            $null = $_
+                        }
+                        throw ('The cleanup did not end in {0} minutes and was stopped.' -f $TimeoutMinutes)
+                    }
+                    try {
+                        $objRun = Receive-Job -Job $objJob -ErrorAction Stop
+                    } finally {
+                        Remove-Job -Job $objJob -Force -ErrorAction SilentlyContinue
                     }
                     $listResult.Add((ConvertTo-CleanupResult -Name $objSession.ComputerName -ScriptExitCode ([int]$objRun.ExitCode) -Output @($objRun.Output) -Removing ([bool]$Remove)))
                 } catch {

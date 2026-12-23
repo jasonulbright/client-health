@@ -69,6 +69,7 @@ Describe 'Client setup result' {
         Set-Content -LiteralPath $script:strLog -Value 'time="20:00:00" CcmSetup is exiting with return code 0'
         Mock -CommandName Get-ItemProperty
         Mock -CommandName Get-ChSetupFile -MockWith { 'C:\ccmsetup.exe' }
+        Mock -CommandName Test-ChSetupSignature -MockWith { '' }
         Mock -CommandName Get-Process
         Mock -CommandName Stop-ChClientService
         Mock -CommandName Get-ChBusyReason -MockWith { '' }
@@ -156,6 +157,7 @@ Describe 'Client busy' {
         Mock -CommandName Get-ItemProperty
         Mock -CommandName Invoke-CimMethod -MockWith { throw 'no client' }
         Mock -CommandName Get-ChSetupFile -MockWith { 'C:\ccmsetup.exe' }
+        Mock -CommandName Test-ChSetupSignature -MockWith { '' }
         Mock -CommandName Stop-ChClientService
         Mock -CommandName Start-Process
         (Install-ChClient -Settings @{ ManagementPoint = 'mp01'; WhatIf = $false }).Status | Should -Be 'RepairFailed'

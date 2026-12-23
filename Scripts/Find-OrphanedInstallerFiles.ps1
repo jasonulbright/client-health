@@ -24,7 +24,10 @@
     Safety rules:
         - Report-only by default. -MoveTo moves the orphans to a folder that you give and
           writes a manifest (CSV) there. -RestoreFrom moves them back.
-        - A move folder that the script creates is open only to Administrators and SYSTEM.
+        - A move folder is open only to Administrators and SYSTEM. The script sets this access list every time it
+          creates or reuses the folder. It refuses a folder that is a reparse point (a junction or a link), that an
+          account other than SYSTEM, Administrators or TrustedInstaller owns, or that other accounts can write.
+        - A restore reads only a manifest folder that passes the same owner and link tests.
         - A restore moves only files from the folder of the manifest to .msi and .msp files
           directly in %windir%\Installer.
         - No move while an installation runs (the Global\_MSIExecute mutex, or the
@@ -59,7 +62,8 @@
     Files changed in the last number of days are not orphans. Default: 7.
 
 .PARAMETER MoveTo
-    Folder on the target for the orphans, for example D:\InstallerOrphans. It must not be
+    Folder on the target for the orphans, for example D:\InstallerOrphans or
+    %windir%\Logs\WindowsRepair\InstallerOrphans. Environment variables are expanded on the target. It must not be
     in %windir%\Installer.
 
 .PARAMETER RestoreFrom
@@ -343,24 +347,79 @@ end {
         }
 
         function Invoke-RepairNative {
-            # Windows PowerShell 5.1 turns native stderr into a terminating error under 'Stop'.
+            # Runs a native command with a time limit. A command that does not end in TimeoutSeconds is stopped, and the
+            # result has the exit code -1. The call operator is not used: Windows PowerShell 5.1 turns native stderr into a
+            # terminating error under 'Stop', and the call operator has no time limit.
             param (
                 [Parameter(Mandatory = $true)]
                 [string]$FilePath,
-                [string[]]$ArgumentList = @()
+                [string[]]$ArgumentList = @(),
+                [ValidateRange(1, 86400)]
+                [int]$TimeoutSeconds = 600
             )
-            $strPrevious = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
+            $listQuoted = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            foreach ($strArgument in $ArgumentList) {
+                if (($strArgument.Length -gt 0) -and ($strArgument -notmatch '[\s"]')) {
+                    $listQuoted.Add($strArgument)
+                } else {
+                    $listQuoted.Add('"' + (($strArgument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"')
+                }
+            }
+            $objStart = New-Object -TypeName 'System.Diagnostics.ProcessStartInfo'
+            $objStart.FileName = $FilePath
+            $objStart.Arguments = ($listQuoted -join ' ')
+            $objStart.UseShellExecute = $false
+            $objStart.CreateNoWindow = $true
+            $objStart.RedirectStandardOutput = $true
+            $objStart.RedirectStandardError = $true
             try {
-                $global:LASTEXITCODE = 0
-                $arrOutput = @(& $FilePath @ArgumentList 2>&1 | ForEach-Object -Process { ([string]$_).Replace([string][char]0, '') })
-                $intCode = $LASTEXITCODE
+                $objCode = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+                $objStart.StandardOutputEncoding = $objCode
+                $objStart.StandardErrorEncoding = $objCode
+            } catch {
+                $null = $_
+            }
+            $intCode = -1
+            $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $objProcess = New-Object -TypeName 'System.Diagnostics.Process'
+            try {
+                $objProcess.StartInfo = $objStart
+                [void]$objProcess.Start()
+                $taskOut = $objProcess.StandardOutput.ReadToEndAsync()
+                $taskErr = $objProcess.StandardError.ReadToEndAsync()
+                if ($objProcess.WaitForExit($TimeoutSeconds * 1000)) {
+                    $intCode = $objProcess.ExitCode
+                } else {
+                    try {
+                        $objProcess.Kill($true)
+                    } catch {
+                        # Windows PowerShell 5.1 has no Kill($true). End the child processes by id, then the process.
+                        $arrTree = @($objProcess.Id)
+                        for ($intTree = 0; ($intTree -lt $arrTree.Count) -and ($intTree -lt 64); $intTree++) {
+                            foreach ($objChild in @(Get-CimInstance -ClassName 'Win32_Process' -Filter ('ParentProcessId = {0}' -f $arrTree[$intTree]) -ErrorAction SilentlyContinue)) {
+                                $arrTree += [int]$objChild.ProcessId
+                            }
+                        }
+                        foreach ($intChild in @($arrTree | Select-Object -Skip 1)) {
+                            try { Stop-Process -Id $intChild -Force -ErrorAction Stop } catch { $null = $_ }
+                        }
+                        try { $objProcess.Kill() } catch { $null = $_ }
+                    }
+                    [void]$objProcess.WaitForExit(10000)
+                    $listLine.Add(('The command did not end in {0} seconds and was stopped.' -f $TimeoutSeconds))
+                }
+                foreach ($objTask in @($taskOut, $taskErr)) {
+                    # A child process that keeps the pipe open must not hold the script.
+                    if ($objTask.Wait(10000)) {
+                        foreach ($strLine in ([string]$objTask.Result -split '\r?\n')) { $listLine.Add($strLine.Replace([string][char]0, '')) }
+                    }
+                }
             } finally {
-                $ErrorActionPreference = $strPrevious
+                $objProcess.Dispose()
             }
             [pscustomobject]@{
                 ExitCode = $intCode
-                Output = @($arrOutput | Where-Object -FilterScript { -not [string]::IsNullOrWhiteSpace($_) })
+                Output = @($listLine | Where-Object -FilterScript { -not [string]::IsNullOrWhiteSpace($_) })
             }
         }
 
@@ -380,6 +439,124 @@ end {
                 return $true
             }
             return (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\InProgress')
+        }
+
+        function Get-RepairFolderSecurity {
+            # What the trust test needs to know about one folder: whether it is a reparse point (a junction or a symbolic link), its
+            # owner and its access rules. The identities are SIDs, so no name lookup is made.
+            param (
+                [Parameter(Mandatory = $true)]
+                [string]$Path
+            )
+            $objInfo = New-Object -TypeName 'System.IO.DirectoryInfo' -ArgumentList $Path
+            $objSecurity = [pscustomobject]@{ Exists = $objInfo.Exists; IsReparsePoint = $false; OwnerSid = ''; Rule = @() }
+            if (-not $objInfo.Exists) {
+                return $objSecurity
+            }
+            $objSecurity.IsReparsePoint = (([int]$objInfo.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0)
+            try {
+                $objAcl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+            } catch {
+                $objSecurity | Add-Member -MemberType NoteProperty -Name 'Error' -Value ([string]$_.Exception.Message)
+                return $objSecurity
+            }
+            $objSecurity.OwnerSid = [string]$objAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+            $listRule = New-Object -TypeName 'System.Collections.Generic.List[object]'
+            foreach ($objRule in $objAcl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+                $listRule.Add([pscustomobject]@{
+                    Sid = [string]$objRule.IdentityReference.Value
+                    Rights = [int]$objRule.FileSystemRights
+                    Allow = ($objRule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow)
+                })
+            }
+            $objSecurity.Rule = $listRule.ToArray()
+            return $objSecurity
+        }
+
+        function Test-RepairFolderTrust {
+            # Returns the reason why a folder is not trusted, or an empty text. A trusted folder and its parents are no reparse
+            # points, and their owner is SYSTEM, Administrators or TrustedInstaller. Without -SkipRights, only those principals (and
+            # the Domain Admins and Enterprise Admins groups) can write in the folder. The drive root and the share root are tested
+            # only when the folder is the root. The parents get no rights test with -SkipParentRights.
+            param (
+                [Parameter(Mandatory = $true)]
+                [string]$Path,
+                [switch]$SkipRights,
+                [switch]$SkipParentRights
+            )
+            $strTrusted = '^(S-1-5-18|S-1-5-32-544|S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464|S-1-5-21-\d+-\d+-\d+-(512|519))$'
+            # Write data, append data, extended attributes, delete child, attributes, delete, change permissions, take owner, and
+            # the generic write and all rights.
+            $intWrite = 0x500D0156
+            $strFull = [System.IO.Path]::GetFullPath($Path)
+            $strRoot = [System.IO.Path]::GetPathRoot($strFull).TrimEnd('\')
+            $strLevel = $strFull.TrimEnd('\')
+            $boolLeaf = $true
+            while ($strLevel) {
+                $strProbe = $strLevel
+                if ($strLevel -eq $strRoot) {
+                    $strProbe = $strRoot + '\'
+                }
+                $objSecurity = Get-RepairFolderSecurity -Path $strProbe
+                if (-not $objSecurity.Exists) {
+                    return ('The folder {0} does not exist.' -f $strProbe)
+                }
+                if ($objSecurity.PSObject.Properties['Error']) {
+                    return ('The folder {0} cannot be read: {1}' -f $strProbe, $objSecurity.Error)
+                }
+                if ($objSecurity.IsReparsePoint) {
+                    return ('The folder {0} is a reparse point (a link).' -f $strProbe)
+                }
+                if ($objSecurity.OwnerSid -notmatch $strTrusted) {
+                    return ('The folder {0} has the owner {1}. Only SYSTEM, administrators and TrustedInstaller can own it.' -f $strProbe, $objSecurity.OwnerSid)
+                }
+                if ((-not $SkipRights) -and ($boolLeaf -or (-not $SkipParentRights))) {
+                    foreach ($objRule in $objSecurity.Rule) {
+                        if ($objRule.Allow -and (($objRule.Rights -band $intWrite) -ne 0) -and ($objRule.Sid -notmatch $strTrusted) -and ($objRule.Sid -ne 'S-1-3-0')) {
+                            return ('The folder {0} gives write rights to {1}.' -f $strProbe, $objRule.Sid)
+                        }
+                    }
+                }
+                $strParent = [System.IO.Path]::GetDirectoryName($strLevel)
+                if (-not $strParent) {
+                    break
+                }
+                $strParent = $strParent.TrimEnd('\')
+                if ($strParent -eq $strRoot) {
+                    break
+                }
+                $strLevel = $strParent
+                $boolLeaf = $false
+            }
+            return ''
+        }
+
+        function Protect-RepairFolder {
+            # Sets the access list of a folder to SYSTEM and Administrators only, with no inherited rights, and sets Administrators as
+            # the owner (the default owner of a computer can be the account that creates the folder).
+            param (
+                [Parameter(Mandatory = $true)]
+                [string]$Path
+            )
+            for ($intTry = 1; $intTry -le 2; $intTry++) {
+                $objAcl = New-Object -TypeName 'System.Security.AccessControl.DirectorySecurity'
+                $objAcl.SetAccessRuleProtection($true, $false)
+                foreach ($strSid in @('S-1-5-32-544', 'S-1-5-18')) {
+                    $objSid = New-Object -TypeName 'System.Security.Principal.SecurityIdentifier' -ArgumentList $strSid
+                    $objRule = New-Object -TypeName 'System.Security.AccessControl.FileSystemAccessRule' -ArgumentList $objSid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'
+                    $objAcl.AddAccessRule($objRule)
+                }
+                if ($intTry -eq 1) {
+                    $objAcl.SetOwner((New-Object -TypeName 'System.Security.Principal.SecurityIdentifier' -ArgumentList 'S-1-5-32-544'))
+                }
+                try {
+                    Set-Acl -LiteralPath $Path -AclObject $objAcl -ErrorAction Stop
+                    return
+                } catch {
+                    # The second try sets the access list only. The trust test then tests the owner.
+                    if ($intTry -eq 2) { throw }
+                }
+            }
         }
 
         $strInstaller = Join-Path -Path $env:windir -ChildPath 'Installer'
@@ -404,7 +581,7 @@ end {
         }
 
         if (-not [string]::IsNullOrEmpty($Settings.RestoreFrom)) {
-            $strManifest = $Settings.RestoreFrom
+            $strManifest = [System.Environment]::ExpandEnvironmentVariables($Settings.RestoreFrom)
             if (Test-Path -LiteralPath $strManifest -PathType Container) {
                 $strManifest = Join-Path -Path $strManifest -ChildPath 'InstallerOrphans.csv'
             }
@@ -412,6 +589,16 @@ end {
                 $objResult.Status = 'NotRun'
                 $objResult.ExitCode = 3
                 $objResult.Message = ('The manifest {0} was not found.' -f $strManifest)
+                Write-RepairLog -Level 'Error' -Message $objResult.Message
+                return $objResult
+            }
+            # The files in the manifest folder go back into %windir%\Installer. Only administrators can own and write the folder.
+            $strRestoreFolder = (Get-Item -LiteralPath $strManifest -Force).DirectoryName
+            $strUntrusted = Test-RepairFolderTrust -Path $strRestoreFolder -SkipParentRights
+            if (-not [string]::IsNullOrEmpty($strUntrusted)) {
+                $objResult.Status = 'NotRun'
+                $objResult.ExitCode = 3
+                $objResult.Message = ('No restore: the manifest folder is not safe. {0} Move the files back by hand after you check them.' -f $strUntrusted)
                 Write-RepairLog -Level 'Error' -Message $objResult.Message
                 return $objResult
             }
@@ -616,7 +803,7 @@ end {
             return $objResult
         }
 
-        $strMoveTo = [System.IO.Path]::GetFullPath($Settings.MoveTo)
+        $strMoveTo = [System.IO.Path]::GetFullPath([System.Environment]::ExpandEnvironmentVariables($Settings.MoveTo))
         if ($strMoveTo.TrimEnd('\').StartsWith($strInstaller, [System.StringComparison]::OrdinalIgnoreCase)) {
             $objResult.Status = 'NotRun'
             $objResult.ExitCode = 3
@@ -646,27 +833,52 @@ end {
             return $objResult
         }
 
-        if (-not (Test-Path -LiteralPath $strMoveTo)) {
-            [void](New-Item -Path $strMoveTo -ItemType Directory -Force)
-            # A restore puts these files into %windir%\Installer: only Administrators and SYSTEM
-            # can write here.
-            try {
-                $objAcl = New-Object -TypeName 'System.Security.AccessControl.DirectorySecurity'
-                $objAcl.SetAccessRuleProtection($true, $false)
-                foreach ($strSid in @('S-1-5-32-544', 'S-1-5-18')) {
-                    $objSid = New-Object -TypeName 'System.Security.Principal.SecurityIdentifier' -ArgumentList $strSid
-                    $objRule = New-Object -TypeName 'System.Security.AccessControl.FileSystemAccessRule' -ArgumentList $objSid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'
-                    $objAcl.AddAccessRule($objRule)
+        # The orphans are msi and msp files that a restore puts into %windir%\Installer. The folder must be one that only
+        # administrators own and write. A folder that is a reparse point, or that another account owns, is refused. Each folder
+        # that this run creates, and the folder when it exists already, gets the administrator-only access list every time.
+        $listCreated = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        $boolReused = $false
+        try {
+            $listNew = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $strLevel = $strMoveTo.TrimEnd('\')
+            $strRoot = [System.IO.Path]::GetPathRoot($strLevel).TrimEnd('\')
+            while ($strLevel -and ($strLevel -ne $strRoot) -and -not (Test-Path -LiteralPath $strLevel)) {
+                $listNew.Insert(0, $strLevel)
+                $strLevel = [System.IO.Path]::GetDirectoryName($strLevel)
+                if ($strLevel) {
+                    $strLevel = $strLevel.TrimEnd('\')
                 }
-                Set-Acl -LiteralPath $strMoveTo -AclObject $objAcl -ErrorAction Stop
-            } catch {
-                Remove-Item -LiteralPath $strMoveTo -Force -ErrorAction SilentlyContinue
-                $objResult.Status = 'NotRun'
-                $objResult.ExitCode = 3
-                $objResult.Message = ('No move: the permissions of {0} could not be set: {1} {2}' -f $strMoveTo, $_.Exception.Message, $strSummary)
-                Write-RepairLog -Level 'Error' -Message $objResult.Message
-                return $objResult
             }
+            $boolReused = ($listNew.Count -eq 0)
+            foreach ($strNew in $listNew) {
+                [void](New-Item -Path $strNew -ItemType Directory -ErrorAction Stop)
+                $listCreated.Add($strNew)
+                Protect-RepairFolder -Path $strNew
+            }
+            if ($boolReused) {
+                $strUntrusted = Test-RepairFolderTrust -Path $strMoveTo -SkipRights -SkipParentRights
+                if (-not [string]::IsNullOrEmpty($strUntrusted)) {
+                    throw $strUntrusted
+                }
+                Protect-RepairFolder -Path $strMoveTo
+            }
+            $strUntrusted = Test-RepairFolderTrust -Path $strMoveTo
+            if (-not [string]::IsNullOrEmpty($strUntrusted)) {
+                throw $strUntrusted
+            }
+            if ((-not $boolReused) -and (@(Get-ChildItem -LiteralPath $strMoveTo -Force -ErrorAction Stop).Count -gt 0)) {
+                throw ('{0} was not empty when it was created.' -f $strMoveTo)
+            }
+        } catch {
+            $strWhy = $_.Exception.Message
+            for ($intAt = $listCreated.Count - 1; $intAt -ge 0; $intAt--) {
+                Remove-Item -LiteralPath $listCreated[$intAt] -Force -ErrorAction SilentlyContinue
+            }
+            $objResult.Status = 'NotRun'
+            $objResult.ExitCode = 3
+            $objResult.Message = ('No move: the folder {0} is not safe. {1} Use a folder that only administrators can write, or remove this one. {2}' -f $strMoveTo, $strWhy, $strSummary)
+            Write-RepairLog -Level 'Error' -Message $objResult.Message
+            return $objResult
         }
         $strManifest = Join-Path -Path $strMoveTo -ChildPath 'InstallerOrphans.csv'
         $intMoved = 0
