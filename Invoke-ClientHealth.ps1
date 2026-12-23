@@ -273,11 +273,18 @@ begin {
             Set-Variable -Name $strParameter -Value $arrSplit
         }
     }
+    # Windows PowerShell 5.1 runs no process block when the input of the host is redirected and empty, so the names that were given
+    # as a parameter are taken here.
+    foreach ($strName in @($ComputerName)) {
+        if (-not [string]::IsNullOrWhiteSpace($strName)) {
+            $listPipelineName.Add($strName)
+        }
+    }
 }
 
 process {
     foreach ($strName in @($ComputerName)) {
-        if (-not [string]::IsNullOrWhiteSpace($strName)) {
+        if ((-not [string]::IsNullOrWhiteSpace($strName)) -and ($listPipelineName -notcontains $strName)) {
             $listPipelineName.Add($strName)
         }
     }

@@ -47,7 +47,7 @@ AfterAll {
 Describe 'Test-ClientHealthSourceImage reads a WIM file' {
     BeforeAll {
         Mock -ModuleName ClientHealth -CommandName Get-WindowsImage -MockWith {
-            if ($PSBoundParameters.ContainsKey('Index')) {
+            if ($Index -gt 0) {
                 if ($Index -eq 1) { [pscustomobject]@{ ImageIndex = 1; EditionId = 'Core'; Version = '10.0.26100.1' } }
                 else { [pscustomobject]@{ ImageIndex = 2; EditionId = 'Professional'; Version = '10.0.22621.1' } }
             } else {
@@ -244,6 +244,8 @@ Describe 'The worker of the window runs a dry run with a copied source' {
             $objFail = [pscustomobject]@{ ComputerName = 'PC-REMOTE3'; CheckId = 'ComponentStore'; Check = 'Component Store (DISM and SFC)'; Status = 'NotRun'; ExitCode = 3; Finding = 'No image in X has the edition Home.'; Mode = 'WhatIf'; Local = $false }
             @{ Pass = @($Row | Where-Object { $_.ComputerName -ne 'PC-REMOTE3' }); Failed = @($objFail); Warning = @{ 'pc-remote2' = 'The image build 10.0.22621.1 is not the build of this Windows (26100).' } }
         }
+        # A mock that has a Credential parameter does not take $null as the value.
+        $script:Credential = New-Object -TypeName 'System.Management.Automation.PSCredential' -ArgumentList 'test', (New-Object -TypeName 'System.Security.SecureString')
         $script:Rows = @(
             [pscustomobject]@{ ComputerName = $env:COMPUTERNAME; CheckId = 'ComponentStore'; Check = 'Component Store (DISM and SFC)'; Local = $true; CanRepair = $true }
             [pscustomobject]@{ ComputerName = 'PC-REMOTE1'; CheckId = 'ComponentStore'; Check = 'Component Store (DISM and SFC)'; Local = $false; CanRepair = $true }
@@ -252,7 +254,7 @@ Describe 'The worker of the window runs a dry run with a copied source' {
         )
         function Invoke-Worker {
             param([bool]$DryRun, [bool]$Copy)
-            $hashArgument = @{ Kind = 'Repair'; Site = @{}; Rows = $script:Rows; WhatIf = $DryRun; Credential = $null; ThrottleLimit = 4
+            $hashArgument = @{ Kind = 'Repair'; Site = @{}; Rows = $script:Rows; WhatIf = $DryRun; Credential = $script:Credential; ThrottleLimit = 4
                 Source = @{ Source = 'C:\media\win.iso'; Copy = $Copy; FolderName = 'ClientHealthSource-test' } }
             $hashState = [hashtable]::Synchronized(@{ Step = ''; Cancel = $false; Done = $false })
             & $script:Work $hashArgument $hashState

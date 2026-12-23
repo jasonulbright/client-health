@@ -11,7 +11,8 @@ All notable changes to Client Health are documented in this file.
 - Remove the Result column. The check columns show the result.
 - Start a scan when you press Enter.
 - Ask for a confirmation before a dry run, as before a repair.
-- Read the copied repair source in a dry run. The dry run copies nothing.
+- Check the copied repair source in a dry run. The dry run copies nothing.
+- Use the names of -ComputerName when Windows PowerShell 5.1 gets no input.
 - Correct the text of the Options dialog and of the Component Store check.
 
 ## [2026.12.21.0006] - 2026-12-21
