@@ -4,6 +4,16 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Show the Connection column again, and count a computer that does not answer as a finding.
+- Count a computer where the account is not an administrator as a finding.
+- Remove the Result column. The check columns show the result.
+- Start a scan when you press Enter.
+- Ask for a confirmation before a dry run, as before a repair.
+- Read the copied repair source in a dry run. The dry run copies nothing.
+- Correct the text of the Options dialog and of the Component Store check.
+
 ## [2026.12.21.0006] - 2026-12-21
 
 ## One window holds the targets, 27 checks and the findings

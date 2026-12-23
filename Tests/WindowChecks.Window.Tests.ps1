@@ -53,10 +53,11 @@ Describe 'The window of a window test <Theme>' -ForEach $script:ThemeCase -Skip:
         $script:Opened.Ticked | Should -Be $script:Opened.Items
     }
 
-    It 'has the matrix columns Repair, Computer, one for each check, and Result' {
-        $script:Opened.Headers.Count | Should -Be ($script:Opened.Items + 3)
+    It 'has the matrix columns Repair, Computer and one for each check, and no Result column' {
+        $script:Opened.Headers.Count | Should -Be ($script:Opened.Items + 2)
+        $script:Opened.Headers[0] | Should -Be 'Repair'
         $script:Opened.Headers[1] | Should -Be 'Computer'
-        $script:Opened.Headers[-1] | Should -Be 'Result'
+        $script:Opened.Headers | Should -Not -Contain 'Result'
     }
 
     It 'keeps the Repair and Computer columns in view while the check columns scroll sideways' {

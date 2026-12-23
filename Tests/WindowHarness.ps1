@@ -123,10 +123,10 @@ $script:HarnessBootstrap = {
         $ticked = @($global:tblCheck.Rows | Where-Object { [bool]$_['Selected'] }).Count
         if ($ticked -ne $items) { throw ('{0} of {1} checks are ticked. A window test ticks all of them.' -f $ticked, $items) }
         $columns = $Window.FindName('gridMatrix').Columns.Count
-        if ($columns -ne ($ticked + 3)) { throw ('The matrix has {0} columns for {1} ticked checks. It needs {2}.' -f $columns, $ticked, ($ticked + 3)) }
+        if ($columns -ne ($ticked + 2)) { throw ('The matrix has {0} columns for {1} ticked checks. It needs {2}.' -f $columns, $ticked, ($ticked + 2)) }
     }
 
-    # Puts sample computers into the matrix table of the main window. A row has Selected, CanRepair, Computer, Worst and an optional Cell
+    # Puts sample computers into the matrix table of the main window. A row has Selected, CanRepair, Computer, Worst (the row has a finding unless it is Pass) and an optional Cell
     # (the text of every check cell; without it the cells run through the seven result texts of the window).
     function Set-TestMatrixRow {
         param([object[]]$Row)
@@ -144,7 +144,6 @@ $script:HarnessBootstrap = {
             $new['CanRepair'] = [bool]$r.CanRepair
             $new['HasFinding'] = ([string]$r.Worst -ne 'Pass')
             $new['Computer'] = [string]$r.Computer
-            $new['Worst'] = [string]$r.Worst
             $new['Search'] = [string]$r.Computer
             for ($i = 0; $i -lt $count; $i++) {
                 $text = if ($r.PSObject.Properties['Cell'] -and $r.Cell) { [string]$r.Cell } else { $cycle[($i + $k) % $cycle.Count] }

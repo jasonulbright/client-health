@@ -1509,6 +1509,151 @@ function Remove-ClientHealthSource {
     return $hashLeft
 }
 
+function Test-ClientHealthSourceImage {
+    <#
+    .SYNOPSIS
+        Reads the repair source on this computer and compares it with the build and the edition of a target.
+
+    .DESCRIPTION
+        The dry run of a source that the app would copy reads the source here, because a dry run copies nothing. An ISO file is
+        mounted for the read and dismounted at once. A WIM or ESD file, or a folder with sources\install.wim or install.esd, must hold
+        an image of the edition of the target. The warning says that the build of that image is not the build of the target. Any
+        other folder is used as it is and is not read. An image that this computer cannot read gives a warning, not a failure: a
+        read of an image needs administrator rights, and the repair on the target does not need them on this computer.
+        Returns Ok, Message (the reason when not Ok) and Warning.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [Parameter(Mandatory = $true)][int]$Build,
+        [Parameter(Mandatory = $true)][string]$Edition
+    )
+    $objOut = [pscustomobject][ordered]@{ Ok = $false; Message = ''; Warning = '' }
+    if (-not (Test-Path -LiteralPath $Source)) {
+        $objOut.Message = ('The source {0} was not found on {1}.' -f $Source, $env:COMPUTERNAME)
+        return $objOut
+    }
+    $strMounted = ''
+    try {
+        $strPath = $Source
+        if ($strPath -match '\.iso$') {
+            $objDisk = Mount-DiskImage -ImagePath $strPath -PassThru -ErrorAction Stop
+            $strMounted = $strPath
+            $strPath = ('{0}:\' -f ($objDisk | Get-Volume).DriveLetter)
+        }
+        if (Test-Path -LiteralPath $strPath -PathType Container) {
+            foreach ($strName in @('sources\install.wim', 'sources\install.esd')) {
+                $strCandidate = Join-Path -Path $strPath -ChildPath $strName
+                if (Test-Path -LiteralPath $strCandidate -PathType Leaf) {
+                    $strPath = $strCandidate
+                    break
+                }
+            }
+        }
+        $objOut.Ok = $true
+        if ($strPath -notmatch '\.(wim|esd)$') {
+            return $objOut
+        }
+        $boolEdition = $false
+        foreach ($objImage in @(Get-WindowsImage -ImagePath $strPath -ErrorAction Stop)) {
+            $objDetail = Get-WindowsImage -ImagePath $strPath -Index $objImage.ImageIndex -ErrorAction Stop
+            if ($objDetail.EditionId -ne $Edition) {
+                continue
+            }
+            $boolEdition = $true
+            if ($objDetail.Version -notmatch ('^\d+\.\d+\.{0}\.' -f $Build)) {
+                $objOut.Warning = ('The image build {0} is not the build of this Windows ({1}). DISM can return 0x800f081f.' -f $objDetail.Version, $Build)
+            }
+            break
+        }
+        if (-not $boolEdition) {
+            $objOut.Ok = $false
+            $objOut.Message = ('No image in {0} has the edition {1}.' -f $strPath, $Edition)
+        }
+    } catch {
+        Write-Warning -Message ('The source {0} was not read on this computer: {1}' -f $Source, $_.Exception.Message)
+        $objOut.Ok = $true
+        $objOut.Message = ''
+        $objOut.Warning = 'The image was not read on this computer, so its build was not compared. The log file has the reason.'
+    } finally {
+        if (-not [string]::IsNullOrEmpty($strMounted)) {
+            Dismount-DiskImage -ImagePath $strMounted -ErrorAction SilentlyContinue | Out-Null
+        }
+    }
+    return $objOut
+}
+
+function Test-ClientHealthCopiedSource {
+    <#
+    .SYNOPSIS
+        The check of a repair source that the app copies to the targets, for a dry run that copies nothing.
+
+    .DESCRIPTION
+        Reads the build and the edition of each target, and reads the source on this computer once for each build and edition
+        (Test-ClientHealthSourceImage). A target that did not answer, or whose edition has no image in the source, gets a NotRun row.
+        Returns Pass (the rows that go on to the dry run), Failed (the NotRun rows) and Warning (the name of the computer in lower
+        case and the text of the warning).
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Row,
+        [object]$Check,
+        [System.Management.Automation.PSCredential]$Credential,
+        [int]$ThrottleLimit = 32
+    )
+    $listPass = New-Object -TypeName 'System.Collections.Generic.List[object]'
+    $listFailed = New-Object -TypeName 'System.Collections.Generic.List[object]'
+    $hashWarning = @{}
+    $arrName = @($Row | ForEach-Object -Process { [string]$_.ComputerName } | Select-Object -Unique)
+    $hashFact = @{}
+    $hashError = @{}
+    if ($arrName.Count -gt 0) {
+        $sbFact = {
+            [pscustomobject]@{
+                Build = [int][Environment]::OSVersion.Version.Build
+                Edition = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'EditionID').EditionID
+            }
+        }
+        $objRun = Invoke-ClientHealthBlock -ScriptBlock $sbFact -Settings @{} -ComputerName $arrName -Credential $Credential -ThrottleLimit $ThrottleLimit
+        foreach ($objAnswer in @($objRun.Answer)) {
+            $hashFact[([string]$objAnswer.PSComputerName).ToLowerInvariant()] = $objAnswer
+        }
+        $hashError = $objRun.Error
+    }
+    $hashImage = @{}
+    foreach ($objRow in @($Row)) {
+        $strKey = ([string]$objRow.ComputerName).ToLowerInvariant()
+        $strMessage = ''
+        $strReason = ''
+        if (-not $hashFact.ContainsKey($strKey)) {
+            $strMessage = 'The source was not read, because the computer did not answer. The log file has the reason.'
+            if ($hashError.ContainsKey($strKey)) {
+                $strReason = [string]$hashError[$strKey]
+            }
+        } else {
+            $strImageKey = ('{0}|{1}' -f $hashFact[$strKey].Build, $hashFact[$strKey].Edition)
+            if (-not $hashImage.ContainsKey($strImageKey)) {
+                $hashImage[$strImageKey] = Test-ClientHealthSourceImage -Source $Source -Build ([int]$hashFact[$strKey].Build) -Edition ([string]$hashFact[$strKey].Edition)
+            }
+            $objImage = $hashImage[$strImageKey]
+            if (-not $objImage.Ok) {
+                $strMessage = $objImage.Message
+            } elseif (-not [string]::IsNullOrEmpty($objImage.Warning)) {
+                $hashWarning[$strKey] = $objImage.Warning
+            }
+        }
+        if ($strMessage) {
+            $listFailed.Add((New-ClientHealthResult -ComputerName $objRow.ComputerName -Check $Check -Mode 'WhatIf' -Status 'NotRun' -ExitCode 3 -Finding $strMessage -Reason $strReason))
+        } else {
+            $listPass.Add($objRow)
+        }
+    }
+    return @{ Pass = $listPass.ToArray(); Failed = $listFailed.ToArray(); Warning = $hashWarning }
+}
+
 function Invoke-ClientHealthBlock {
     # Runs one script block of a check on the targets, or on this computer. Returns the answers, each with
     # PSComputerName, and the error text of each target (lower case name) that stopped.
@@ -2172,5 +2317,7 @@ Export-ModuleMember -Function @(
     'Get-ClientHealthCountText',
     'Get-ClientHealthSourceSetting',
     'Copy-ClientHealthSource',
-    'Remove-ClientHealthSource'
+    'Remove-ClientHealthSource',
+    'Test-ClientHealthSourceImage',
+    'Test-ClientHealthCopiedSource'
 )

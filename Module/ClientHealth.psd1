@@ -25,6 +25,8 @@
         'Get-ClientHealthSourceSetting'
         'Copy-ClientHealthSource'
         'Remove-ClientHealthSource'
+        'Test-ClientHealthSourceImage'
+        'Test-ClientHealthCopiedSource'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

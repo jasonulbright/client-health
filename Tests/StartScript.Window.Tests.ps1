@@ -7,7 +7,7 @@
 #   - The Checks list is not empty after the start: it has one item for each file of the Checks folder.
 #   - The text of the first check is readable (4.5:1) in both themes.
 #   - The panels (Targets, Credential, Checks) and the list follow the theme at the start and after each switch, in both directions.
-#   - The matrix has Repair, Computer, Result and one column for each ticked check as soon as the checks are loaded.
+#   - The matrix has Repair, Computer and one column for each ticked check as soon as the checks are loaded.
 #   - After a scan on this computer each check column holds a result. Unticking a check removes its column. Reload Folder keeps the columns.
 
 BeforeDiscovery {
@@ -59,6 +59,105 @@ $one = $tblCheck.Rows | Where-Object { [bool]$_['Selected'] } | Select-Object -F
 $one['Selected'] = $false; Wait-Pump 500
 $out.HeadersAfterScanUntick = @($gridMatrix.Columns | ForEach-Object { [string]$_.Header })
 $out.RowsAfterScanUntick = [int]$tblMatrix.Rows.Count
+
+# Enter starts Scan: Scan is the default button.
+$out.ScanIsDefault = [bool]$btnScan.IsDefault
+
+# A scan of a computer that does not answer. The name cannot be resolved, so WinRM does not answer.
+$out.TickedBeforeOffline = @($tblCheck.Rows | Where-Object { [bool]$_['Selected'] }).Count
+$rbNames.IsChecked = $true
+$txtNames.Text = 'q262-offline.invalid'
+Invoke-Scan
+$t = 0
+while ($script:IsBusy -and $t -lt 600) { Wait-Pump 200; $t++ }
+Wait-Pump 800
+$out.OfflineHeaders = @($gridMatrix.Columns | ForEach-Object { [string]$_.Header })
+$out.OfflineRows = [int]$tblMatrix.Rows.Count
+$out.OfflineCell = $(if ($tblMatrix.Rows.Count -gt 0) { [string]$tblMatrix.Rows[0]['C0'] } else { '' })
+$out.OfflineHasFinding = $(if ($tblMatrix.Rows.Count -gt 0) { [bool]$tblMatrix.Rows[0]['HasFinding'] } else { $false })
+$out.OfflineStatus = [string]$txtStatus.Text
+$chkOnlyFindings.IsChecked = $true; Update-Filter; Wait-Pump 300
+$out.OfflineFilteredRows = [int]$tblMatrix.DefaultView.Count
+$chkOnlyFindings.IsChecked = $false; Update-Filter; Wait-Pump 300
+
+# A computer where the account is not an administrator has a Connection result and passing checks. It has a finding. A computer
+# with passing checks and no Connection result has none.
+$script:Latest.Clear(); $script:ResultList.Clear()
+$tickedRow = @($tblCheck.Rows | Where-Object { [bool]$_['Selected'] })[0]
+$tickedCheck = $script:AllCheck | Where-Object { $_.Id -eq [string]$tickedRow['Id'] } | Select-Object -First 1
+Add-ResultRow -Row @(
+    (New-ClientHealthResult -ComputerName 'q262-user' -CheckId 'Connection' -CheckName 'Connection' -Status 'Issue' -ExitCode 1 -Finding 'The account is not an administrator on this computer. Most checks return NotRun.')
+    (New-ClientHealthResult -ComputerName 'q262-user' -Check $tickedCheck -Status 'Healthy' -ExitCode 0 -Finding 'Fine.')
+    (New-ClientHealthResult -ComputerName 'q262-ok' -Check $tickedCheck -Status 'Healthy' -ExitCode 0 -Finding 'Fine.')
+)
+Update-Matrix; Update-Filter; Update-StatusBarSummary; Wait-Pump 400
+$out.AdminHeaders = @($gridMatrix.Columns | ForEach-Object { [string]$_.Header })
+$out.AdminRows = @($tblMatrix.Rows | ForEach-Object { [pscustomobject]@{ Computer = [string]$_['Computer']; HasFinding = [bool]$_['HasFinding']; Connection = [string]$_['C0'] } })
+$out.AdminStatus = [string]$txtStatus.Text
+$chkOnlyFindings.IsChecked = $true; Update-Filter; Wait-Pump 300
+$out.AdminFilteredRows = @($tblMatrix.DefaultView | ForEach-Object { [string]$_['Computer'] })
+$chkOnlyFindings.IsChecked = $false; Update-Filter; Wait-Pump 300
+
+# The confirmation of a repair and of a dry run. The dialog is replaced by a function that records the call and answers Cancel.
+$script:ConfirmCall = @()
+function Show-ActionConfirmDialog {
+    param($Title, $Message, $Computer, [switch]$DryRun)
+    $script:ConfirmCall += [pscustomobject]@{ Title = [string]$Title; Message = [string]$Message; Computer = @($Computer); DryRun = [bool]$DryRun }
+    return 'Cancel'
+}
+$script:Latest.Clear(); $script:ResultList.Clear()
+$repairCheck = $script:AllCheck | Where-Object { $_.CanRepair -and $_.Available } | Select-Object -First 1
+Add-ResultRow -Row @((New-ClientHealthResult -ComputerName 'q262-fix' -Check $repairCheck -Status 'Issue' -ExitCode 1 -Finding 'Broken.'))
+Update-Matrix; Update-Filter; Update-ControlState; Wait-Pump 400
+$out.TickedForRepair = @(Get-TickedComputer)
+$chkDryRun.IsChecked = $true; Update-ControlState
+Invoke-Repair
+$script:ActionsEnabled = $true; $chkDryRun.IsChecked = $false; Update-ControlState
+Invoke-Repair
+$script:ActionsEnabled = $false
+$out.ConfirmCalls = @($script:ConfirmCall)
+
+# The log drawer: closed at the start, it shows the log when it is open, and the Open Log File button reports a log file that is missing.
+$out.DrawerStartsClosed = (-not [bool]$expLog.IsExpanded)
+$expLog.IsExpanded = $true; Wait-Pump 400
+$out.LogVisibleWhenOpen = ([bool]$txtLog.IsVisible -and $txtLog.ActualHeight -gt 20)
+$out.LogHasReadyLine = ([string]$txtLog.Text -match 'Client Health ready')
+Add-LogLine 'q262 probe line'
+$out.LogHasNewLine = ([string]$txtLog.Text).TrimEnd().EndsWith('q262 probe line')
+$savedLogPath = $script:ToolLogPath
+$script:ToolLogPath = Join-Path ([System.IO.Path]::GetTempPath()) 'q262-no-such-file.log'
+$btnOpenLog.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))); Wait-Pump 300
+$script:ToolLogPath = $savedLogPath
+$out.OpenLogMissing = ([string]$txtLog.Text -match 'The log file does not exist yet')
+$expLog.IsExpanded = $false
+
+# Export Report: the save dialog is replaced by an object that answers with a file in a temporary folder. The report goes to that folder.
+$script:Latest.Clear(); $script:ResultList.Clear()
+Add-ResultRow -Row @(
+    (New-ClientHealthResult -ComputerName 'q262-user' -CheckId 'Connection' -CheckName 'Connection' -Status 'Issue' -ExitCode 1 -Finding 'The account is not an administrator on this computer. Most checks return NotRun.')
+    (New-ClientHealthResult -ComputerName 'q262-ok' -Check $tickedCheck -Status 'Healthy' -ExitCode 0 -Finding 'Fine.')
+)
+Update-Matrix; Update-ControlState
+$exportDir = Join-Path ([System.IO.Path]::GetTempPath()) ('q262-' + [guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $exportDir)
+$defaultDir = Get-ClientHealthDefaultReportPath
+$defaultExisted = Test-Path -LiteralPath $defaultDir
+$script:FakeDialog = [pscustomobject]@{ Filter = ''; FileName = ''; InitialDirectory = ''; FilterIndex = 1; Target = (Join-Path $exportDir 'report.html') }
+$script:FakeDialog | Add-Member -MemberType ScriptMethod -Name ShowDialog -Value { param($Owner) $this.FileName = $this.Target; return $true }
+function New-Object {
+    param([Parameter(Position = 0)][string]$TypeName, [Parameter(Position = 1)][object[]]$ArgumentList)
+    if ($TypeName -eq 'Microsoft.Win32.SaveFileDialog') { return $script:FakeDialog }
+    if ($PSBoundParameters.ContainsKey('ArgumentList')) { return Microsoft.PowerShell.Utility\New-Object -TypeName $TypeName -ArgumentList $ArgumentList }
+    return Microsoft.PowerShell.Utility\New-Object -TypeName $TypeName
+}
+try { Invoke-Export } finally { Remove-Item -LiteralPath Function:\New-Object -ErrorAction SilentlyContinue }
+$out.ExportEnabled = [bool]$btnExport.IsEnabled
+$out.ExportFiles = @(Get-ChildItem -LiteralPath $exportDir -File | ForEach-Object { $_.Name } | Sort-Object)
+$htmlPath = Join-Path $exportDir 'report.html'
+$out.ExportHtmlHasConnection = $(if (Test-Path -LiteralPath $htmlPath) { ([System.IO.File]::ReadAllText($htmlPath) -match 'q262-user') -and ([System.IO.File]::ReadAllText($htmlPath) -match 'Connection') } else { $false })
+$out.ExportStatus = [string]$txtStatus.Text
+Remove-Item -LiteralPath $exportDir -Recurse -Force -ErrorAction SilentlyContinue
+if (-not $defaultExisted -and (Test-Path -LiteralPath $defaultDir) -and @(Get-ChildItem -LiteralPath $defaultDir -Force).Count -eq 0) { Remove-Item -LiteralPath $defaultDir -Force -ErrorAction SilentlyContinue }
 [pscustomobject]$out
 '@
     if ($script:WindowGuard.Allowed) {
@@ -112,13 +211,13 @@ Describe 'The real start of the main window' -Skip:(-not $script:WindowGuard.All
         }
     }
 
-    It 'shows Repair, Computer, one column for each ticked check, and Result as soon as the checks are loaded' {
+    It 'shows Repair, Computer and one column for each ticked check as soon as the checks are loaded, with no Result column' {
         foreach ($s in $script:Run.Snapshots) {
             $h = @($s.MatrixHeaders)
             $h[0] | Should -Be 'Repair' -Because $s.Tag
             $h[1] | Should -Be 'Computer' -Because $s.Tag
-            $h[$h.Count - 1] | Should -Be 'Result' -Because $s.Tag
-            ($h.Count - 3) | Should -Be @($s.TickedChecks).Count -Because ('{0}: {1}' -f $s.Tag, ($h -join ', '))
+            $h | Should -Not -Contain 'Result' -Because $s.Tag
+            ($h.Count - 2) | Should -Be @($s.TickedChecks).Count -Because ('{0}: {1}' -f $s.Tag, ($h -join ', '))
             @($s.TickedChecks).Count | Should -BeGreaterThan 5 -Because $s.Tag
         }
     }
@@ -129,12 +228,12 @@ Describe 'The matrix follows the checks, and a scan fills it' -Skip:(-not $scrip
 
     It 'removes the column of an unticked check and brings it back when it is ticked again' {
         @($script:X.AfterUntick).Count | Should -Be (@($script:X.AfterRetick).Count - 1)
-        @($script:X.AfterRetick).Count | Should -Be ($script:X.TickedBeforeScan + 3)
+        @($script:X.AfterRetick).Count | Should -Be ($script:X.TickedBeforeScan + 2)
     }
 
     It 'has no check column when no check is ticked, and one for each check when all are ticked' {
-        @($script:X.AfterNone) | Should -Be @('Repair', 'Computer', 'Result')
-        @($script:X.AfterAll).Count | Should -Be ($script:Dark.CheckFileCount + 3)
+        @($script:X.AfterNone) | Should -Be @('Repair', 'Computer')
+        @($script:X.AfterAll).Count | Should -Be ($script:Dark.CheckFileCount + 2)
     }
 
     It 'keeps the columns of the ticked checks when the folder is read again' {
