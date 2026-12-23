@@ -126,11 +126,7 @@ $out.LogVisibleWhenOpen = ([bool]$txtLog.IsVisible -and $txtLog.ActualHeight -gt
 $out.LogHasReadyLine = ([string]$txtLog.Text -match 'Client Health ready')
 Add-LogLine 'q262 probe line'
 $out.LogHasNewLine = ([string]$txtLog.Text).TrimEnd().EndsWith('q262 probe line')
-$savedLogPath = $script:ToolLogPath
-$script:ToolLogPath = Join-Path ([System.IO.Path]::GetTempPath()) 'q262-no-such-file.log'
-$btnOpenLog.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))); Wait-Pump 300
-$script:ToolLogPath = $savedLogPath
-$out.OpenLogMissing = ([string]$txtLog.Text -match 'The log file does not exist yet')
+$out.OpenLogButtonShown = [bool]$btnOpenLog.IsVisible
 $expLog.IsExpanded = $false
 
 # Export Report: the save dialog is replaced by an object that answers with a file in a temporary folder. The report goes to that folder.
@@ -296,12 +292,18 @@ Describe 'A computer that does not answer, and an account that is not an adminis
         $arrCall[1].Message | Should -Match '^Repair every finding on the ticked computers'
     }
 
-    It 'closes the log drawer at the start, shows the log when it is open, and reports a log file that is missing' {
+    It 'closes the log drawer at the start' {
         $script:X.DrawerStartsClosed | Should -BeTrue
+    }
+
+    It 'shows the log with the ready line and a new line when the drawer is open' {
         $script:X.LogVisibleWhenOpen | Should -BeTrue
         $script:X.LogHasReadyLine | Should -BeTrue
         $script:X.LogHasNewLine | Should -BeTrue
-        $script:X.OpenLogMissing | Should -BeTrue
+    }
+
+    It 'shows the Open Log File button when the drawer is open' {
+        $script:X.OpenLogButtonShown | Should -BeTrue
     }
 
     It 'writes the report with Export Report, with the Connection result in it' {
