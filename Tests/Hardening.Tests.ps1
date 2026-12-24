@@ -2,7 +2,7 @@
 <#
     Pester 5 tests of the input checks and the safer defaults of the repair and setup scripts (Q-272): the folder trust test,
     the signature checks, the time limit of a native command, the alternate credential guard, the update source check, the
-    CSV text and the command line of the STA start. Windows commands are mocks, so no test changes the computer. Run them on a
+    CSV text, the manifest of the orphan script and the command line of the STA start. Windows commands are mocks, so no test changes the computer. Run them on a
     lab computer, not on the development PC (vault rule).
 
         Invoke-Pester -Path .\Hardening.Tests.ps1 -Output Detailed
@@ -556,6 +556,285 @@ Describe 'Text of a CSV cell' {
         $arrByte = [System.IO.File]::ReadAllBytes($strFile)
         ('{0:X2}{1:X2}{2:X2}' -f $arrByte[0], $arrByte[1], $arrByte[2]) | Should -Be 'EFBBBF'
         @(Get-ChildItem -LiteralPath $TestDrive -Filter 'csv-report.csv.*.tmp').Count | Should -Be 0
+    }
+}
+
+Describe 'Manifest of the orphan script' {
+    BeforeAll {
+        $script:strOrphan = Join-Path -Path $script:strRoot -ChildPath 'Scripts\Find-OrphanedInstallerFiles.ps1'
+        $script:arrManifestFunction = @('ConvertTo-RepairCsvText', 'ConvertTo-RepairCsvLine', 'Read-RepairManifest', 'Write-RepairManifest')
+        foreach ($strName in $script:arrManifestFunction) {
+            . ([scriptblock]::Create((Get-FunctionText -Path $script:strOrphan -Name $strName)))
+        }
+        $script:arrColumn = @('OriginalPath', 'MovedPath', 'SizeMB', 'Title', 'Subject', 'Author', 'MovedAt')
+        function New-TestManifestRow {
+            param([string]$Name = '1a2b3c.msi', [object]$SizeMB = 12.34, [string]$Title = 'Installation Database', [string]$Subject = 'Product', [string]$Author = 'Vendor')
+            return [pscustomobject][ordered]@{
+                OriginalPath = ('C:\Windows\Installer\{0}' -f $Name)
+                MovedPath = ('C:\Windows\Logs\WindowsRepair\InstallerOrphans\{0}' -f $Name)
+                SizeMB = $SizeMB
+                Title = $Title
+                Subject = $Subject
+                Author = $Author
+                MovedAt = '2026-12-23T10:00:00'
+            }
+        }
+        function Get-TestTempFile {
+            param([string]$Folder)
+            return @(Get-ChildItem -LiteralPath $Folder -Force | Where-Object { $_.Name -like '*.tmp' })
+        }
+    }
+
+    Context 'Text of a cell' {
+        It 'puts an apostrophe before <Label>' -ForEach @(
+            @{ Label = 'a text that starts with ='; Text = '=cmd|'' /C calc''!A0' }
+            @{ Label = 'a text that starts with +'; Text = '+1+1' }
+            @{ Label = 'a text that starts with -'; Text = '-cmd' }
+            @{ Label = 'a text that starts with two -'; Text = '--help' }
+            @{ Label = 'a text that starts with @'; Text = '@SUM(A1)' }
+            @{ Label = 'a text that starts with a tab'; Text = "`t=1" }
+            @{ Label = 'a plain text that starts with a tab'; Text = "`tplain" }
+            @{ Label = 'a text that starts with a carriage return'; Text = "`rplain" }
+            @{ Label = 'a text that starts with a line feed'; Text = "`n=1" }
+            @{ Label = 'a formula after spaces'; Text = '  =1+1' }
+            @{ Label = 'a number with a formula after it'; Text = '-5+cmd' }
+            @{ Label = 'a lone +'; Text = '+' }
+        ) {
+            ConvertTo-RepairCsvText -Value $Text | Should -BeExactly ("'" + $Text)
+        }
+
+        It 'keeps <Label> as it is' -ForEach @(
+            @{ Label = 'a lone -'; Text = '-' }
+            @{ Label = 'a lone - between spaces'; Text = ' - ' }
+            @{ Label = 'the number text -5'; Text = '-5' }
+            @{ Label = 'the number text +1.5'; Text = '+1.5' }
+            @{ Label = 'the number text -2.5e3'; Text = '-2.5e3' }
+            @{ Label = 'the number text -.5'; Text = '-.5' }
+            @{ Label = 'a plain text'; Text = 'Installation Database' }
+            @{ Label = 'a text with = in the middle'; Text = 'x=y' }
+            @{ Label = 'an empty text'; Text = '' }
+            @{ Label = 'spaces only'; Text = '   ' }
+            @{ Label = 'a path'; Text = 'C:\Windows\Installer\1a2b3c.msi' }
+            @{ Label = 'a UNC path'; Text = '\\server\share\InstallerOrphans\1a2b3c.msi' }
+            @{ Label = 'a text that has the apostrophe already'; Text = "'=cmd" }
+        ) {
+            ConvertTo-RepairCsvText -Value $Text | Should -BeExactly $Text
+        }
+
+        It 'keeps a number as a number' {
+            $objInt = ConvertTo-RepairCsvText -Value (-5)
+            $objInt | Should -BeOfType ([int])
+            $objInt | Should -Be -5
+            $objDouble = ConvertTo-RepairCsvText -Value ([double]12.34)
+            $objDouble | Should -BeOfType ([double])
+            $objDouble | Should -Be 12.34
+            ConvertTo-RepairCsvText -Value $null | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Lines of the manifest' {
+        It 'writes the header first and one line for each row' {
+            $arrLine = @(ConvertTo-RepairCsvLine -Row @((New-TestManifestRow), (New-TestManifestRow -Name '2b.msp')))
+            $arrLine.Count | Should -Be 3
+            $arrLine[0] | Should -Be '"OriginalPath","MovedPath","SizeMB","Title","Subject","Author","MovedAt"'
+            $arrLine[1] | Should -BeLike '"C:\Windows\Installer\1a2b3c.msi","C:\Windows\Logs\WindowsRepair\InstallerOrphans\1a2b3c.msi",*'
+        }
+        It 'writes no header with -NoHeader, and nothing for no row' {
+            $arrLine = @(ConvertTo-RepairCsvLine -Row @(New-TestManifestRow) -NoHeader)
+            $arrLine.Count | Should -Be 1
+            $arrLine[0] | Should -BeLike '"C:\Windows\Installer\1a2b3c.msi",*'
+            @(ConvertTo-RepairCsvLine -Row @()).Count | Should -Be 0
+        }
+        It 'makes the summary text of a package safe and keeps the paths and the size' {
+            $objRow = New-TestManifestRow -Title '=HYPERLINK("http://x","y")' -Subject '@SUM(A1)' -Author '-'
+            $strFile = Join-Path -Path $TestDrive -ChildPath 'lines-safe.csv'
+            Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row @($objRow)) -Path $strFile
+            $arrBack = @(Import-Csv -LiteralPath $strFile)
+            $arrBack.Count | Should -Be 1
+            $arrBack[0].Title | Should -BeExactly "'=HYPERLINK(`"http://x`",`"y`")"
+            $arrBack[0].Subject | Should -BeExactly "'@SUM(A1)"
+            $arrBack[0].Author | Should -BeExactly '-'
+            $arrBack[0].OriginalPath | Should -BeExactly $objRow.OriginalPath
+            $arrBack[0].MovedPath | Should -BeExactly $objRow.MovedPath
+            $arrBack[0].SizeMB | Should -Match '\A12[.,]34\z'
+            [System.IO.File]::ReadAllText($strFile) | Should -Not -Match ',"[=@]'
+        }
+        It 'keeps a text with a line break in one row' {
+            $strFile = Join-Path -Path $TestDrive -ChildPath 'lines-break.csv'
+            $arrRow = @((New-TestManifestRow -Title "first`r`n=second"), (New-TestManifestRow -Name '2b.msp'))
+            Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row $arrRow) -Path $strFile
+            $arrBack = @(Import-Csv -LiteralPath $strFile)
+            $arrBack.Count | Should -Be 2
+            $arrBack[0].Title | Should -BeExactly "first`r`n=second"
+            $arrBack[1].OriginalPath | Should -BeExactly 'C:\Windows\Installer\2b.msp'
+        }
+    }
+
+    Context 'Write of the manifest' {
+        BeforeEach {
+            $script:strFolder = Join-Path -Path $TestDrive -ChildPath ('manifest-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -Path $script:strFolder -ItemType Directory)
+            $script:strFile = Join-Path -Path $script:strFolder -ChildPath 'InstallerOrphans.csv'
+        }
+        It 'creates the file with a byte order mark and leaves no temporary file' {
+            Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row @(New-TestManifestRow)) -Path $script:strFile
+            $arrByte = [System.IO.File]::ReadAllBytes($script:strFile)
+            ('{0:X2}{1:X2}{2:X2}' -f $arrByte[0], $arrByte[1], $arrByte[2]) | Should -Be 'EFBBBF'
+            [System.IO.File]::ReadAllText($script:strFile).EndsWith("`r`n") | Should -BeTrue
+            @(Import-Csv -LiteralPath $script:strFile).Count | Should -Be 1
+            @(Get-TestTempFile -Folder $script:strFolder).Count | Should -Be 0
+            @(Get-ChildItem -LiteralPath $script:strFolder -Force).Count | Should -Be 1
+        }
+        It 'replaces a file that exists and leaves no temporary file' {
+            Set-Content -LiteralPath $script:strFile -Value 'old content' -Encoding ASCII
+            Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row @((New-TestManifestRow), (New-TestManifestRow -Name '2b.msp'))) -Path $script:strFile
+            [System.IO.File]::ReadAllText($script:strFile) | Should -Not -Match 'old content'
+            @(Import-Csv -LiteralPath $script:strFile).Count | Should -Be 2
+            @(Get-ChildItem -LiteralPath $script:strFolder -Force).Count | Should -Be 1
+        }
+        It 'keeps the old file whole and removes the temporary file when the file cannot be replaced' {
+            Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row @(New-TestManifestRow)) -Path $script:strFile
+            $strBefore = [System.IO.File]::ReadAllText($script:strFile)
+            $objLock = [System.IO.File]::Open($script:strFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+            try {
+                { Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row @((New-TestManifestRow), (New-TestManifestRow -Name '2b.msp'))) -Path $script:strFile } | Should -Throw
+            } finally {
+                $objLock.Dispose()
+            }
+            [System.IO.File]::ReadAllText($script:strFile) | Should -BeExactly $strBefore
+            @(Get-TestTempFile -Folder $script:strFolder).Count | Should -Be 0
+        }
+        It 'throws and leaves no file when the folder does not exist' {
+            $strMissing = Join-Path -Path $script:strFolder -ChildPath 'none\InstallerOrphans.csv'
+            { Write-RepairManifest -Line @('"A"', '"1"') -Path $strMissing } | Should -Throw
+            Test-Path -LiteralPath (Split-Path -Path $strMissing -Parent) | Should -BeFalse
+        }
+        It 'writes nothing for no line' {
+            Write-RepairManifest -Line @() -Path $script:strFile
+            Test-Path -LiteralPath $script:strFile | Should -BeFalse
+        }
+    }
+
+    Context 'Manifest of an earlier run' {
+        BeforeEach {
+            $script:strFolder = Join-Path -Path $TestDrive -ChildPath ('earlier-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -Path $script:strFolder -ItemType Directory)
+            $script:strFile = Join-Path -Path $script:strFolder -ChildPath 'InstallerOrphans.csv'
+        }
+        It 'gives no row when there is no manifest' {
+            @(Read-RepairManifest -Path $script:strFile -Column $script:arrColumn).Count | Should -Be 0
+        }
+        It 'gives no row for an empty manifest' {
+            [System.IO.File]::WriteAllText($script:strFile, '')
+            @(Read-RepairManifest -Path $script:strFile -Column $script:arrColumn).Count | Should -Be 0
+        }
+        It 'keeps the rows of a manifest that the earlier version wrote, and makes their text safe in the next write' {
+            # The earlier version appended each row with Export-Csv and changed no text.
+            New-TestManifestRow -Name 'old1.msi' -Title '=cmd' | Export-Csv -LiteralPath $script:strFile -Append -NoTypeInformation -Encoding UTF8
+            New-TestManifestRow -Name 'old2.msp' -Title 'Patch' | Export-Csv -LiteralPath $script:strFile -Append -NoTypeInformation -Encoding UTF8
+            $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $arrOld = @(Read-RepairManifest -Path $script:strFile -Column $script:arrColumn)
+            $arrOld.Count | Should -Be 2
+            foreach ($strLine in @(ConvertTo-RepairCsvLine -Row $arrOld)) { $listLine.Add($strLine) }
+            # The two statements of the move loop, for two files.
+            foreach ($strName in 'new1.msi', 'new2.msi') {
+                foreach ($strLine in @(ConvertTo-RepairCsvLine -Row @(New-TestManifestRow -Name $strName -Author '+cmd') -NoHeader:($listLine.Count -gt 0))) { $listLine.Add($strLine) }
+                Write-RepairManifest -Line $listLine.ToArray() -Path $script:strFile
+                @(Import-Csv -LiteralPath $script:strFile).Count | Should -Be $(if ($strName -eq 'new1.msi') { 3 } else { 4 })
+            }
+            $arrBack = @(Import-Csv -LiteralPath $script:strFile)
+            @($arrBack | ForEach-Object { $_.OriginalPath }) | Should -Be @('C:\Windows\Installer\old1.msi', 'C:\Windows\Installer\old2.msp', 'C:\Windows\Installer\new1.msi', 'C:\Windows\Installer\new2.msi')
+            $arrBack[0].Title | Should -BeExactly "'=cmd"
+            $arrBack[1].Title | Should -BeExactly 'Patch'
+            $arrBack[2].Author | Should -BeExactly "'+cmd"
+            $arrBack[0].MovedPath | Should -BeExactly 'C:\Windows\Logs\WindowsRepair\InstallerOrphans\old1.msi'
+            @([System.IO.File]::ReadAllLines($script:strFile) | Where-Object { $_ -like '"OriginalPath",*' }).Count | Should -Be 1
+            @(Get-ChildItem -LiteralPath $script:strFolder -Force).Count | Should -Be 1
+        }
+        It 'starts a new manifest with the header when there is no earlier one' {
+            $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            foreach ($strLine in @(ConvertTo-RepairCsvLine -Row @(Read-RepairManifest -Path $script:strFile -Column $script:arrColumn))) { $listLine.Add($strLine) }
+            $listLine.Count | Should -Be 0
+            foreach ($strLine in @(ConvertTo-RepairCsvLine -Row @(New-TestManifestRow) -NoHeader:($listLine.Count -gt 0))) { $listLine.Add($strLine) }
+            Write-RepairManifest -Line $listLine.ToArray() -Path $script:strFile
+            $listLine.Count | Should -Be 2
+            @(Import-Csv -LiteralPath $script:strFile)[0].OriginalPath | Should -BeExactly 'C:\Windows\Installer\1a2b3c.msi'
+        }
+        It 'reads the columns of the script only, and gives an empty text for a column that is missing' {
+            [System.IO.File]::WriteAllText($script:strFile, ("`"MovedPath`",`"Other`",`"OriginalPath`"`r`n`"D:\Orphans\a.msi`",`"=x`",`"C:\Windows\Installer\a.msi`"`r`n"))
+            $arrOld = @(Read-RepairManifest -Path $script:strFile -Column $script:arrColumn)
+            $arrOld.Count | Should -Be 1
+            @($arrOld[0].PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be $script:arrColumn
+            $arrOld[0].OriginalPath | Should -BeExactly 'C:\Windows\Installer\a.msi'
+            $arrOld[0].MovedPath | Should -BeExactly 'D:\Orphans\a.msi'
+            $arrOld[0].Title | Should -BeExactly ''
+        }
+        It 'throws when the manifest cannot be read' {
+            New-TestManifestRow | Export-Csv -LiteralPath $script:strFile -NoTypeInformation -Encoding UTF8
+            $objLock = [System.IO.File]::Open($script:strFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            try {
+                { Read-RepairManifest -Path $script:strFile -Column $script:arrColumn } | Should -Throw
+            } finally {
+                $objLock.Dispose()
+            }
+        }
+    }
+
+    Context 'The script on a computer with no suite module' {
+        BeforeAll {
+            $script:objOrphanAst = [System.Management.Automation.Language.Parser]::ParseFile($script:strOrphan, [ref]$null, [ref]$null)
+            $script:strOrphanText = [System.IO.File]::ReadAllText($script:strOrphan)
+        }
+        It 'writes the manifest with its own functions and not with Export-Csv' {
+            $script:strOrphanText | Should -Not -Match 'Export-Csv'
+            $script:strOrphanText | Should -Not -Match 'SuiteCommon|Export-SuiteCsv|ConvertTo-SuiteCsvSafeValue|Import-Module'
+            @($script:objOrphanAst.FindAll({ param($Node) ($Node -is [System.Management.Automation.Language.CommandAst]) -and ($Node.GetCommandName() -eq 'Write-RepairManifest') }, $true)).Count | Should -Be 2
+        }
+        It 'reads the earlier manifest before the first move' {
+            $intRead = $script:strOrphanText.IndexOf('Read-RepairManifest -Path $strManifest')
+            $intMove = $script:strOrphanText.IndexOf('Move-Item -LiteralPath $objOrphan.Path')
+            $intRead | Should -BeGreaterThan 0
+            $intMove | Should -BeGreaterThan $intRead
+        }
+        It 'defines the manifest functions in the script block that goes to the computer' {
+            $objWork = $script:objOrphanAst.Find({ param($Node) ($Node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($Node.Left.Extent.Text -eq '$sbWork') }, $true)
+            $objWork | Should -Not -BeNullOrEmpty
+            $arrInside = @($objWork.FindAll({ param($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+            foreach ($strName in $script:arrManifestFunction) { $arrInside | Should -Contain $strName }
+        }
+        It 'calls no function of SuiteCommon or of the Client Health module' {
+            $arrDefined = @($script:objOrphanAst.FindAll({ param($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+            $arrCalled = @($script:objOrphanAst.FindAll({ param($Node) $Node -is [System.Management.Automation.Language.CommandAst] }, $true) |
+                    ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -and ($arrDefined -notcontains $_) } | Sort-Object -Unique)
+            $arrCalled.Count | Should -BeGreaterThan 5
+            $arrSuite = @(Get-Command -Module 'SuiteCommon', 'ClientHealth' | ForEach-Object { $_.Name })
+            $arrSuite.Count | Should -BeGreaterThan 20
+            @($arrCalled | Where-Object { $arrSuite -contains $_ }) | Should -BeNullOrEmpty
+        }
+        It 'writes and reads a manifest in a new process that has no module of the suite' {
+            $strFile = Join-Path -Path $TestDrive -ChildPath 'child-manifest.csv'
+            $strChild = Join-Path -Path $TestDrive -ChildPath 'child-manifest.ps1'
+            $arrText = @($script:arrManifestFunction | ForEach-Object { Get-FunctionText -Path $script:strOrphan -Name $_ })
+            $arrText += @(
+                ('$strFile = ''{0}''' -f $strFile.Replace("'", "''"))
+                '$objRow = [pscustomobject][ordered]@{ OriginalPath = ''C:\Windows\Installer\a.msi''; MovedPath = ''D:\Orphans\a.msi''; SizeMB = 1.5; Title = ''=cmd''; Subject = ''-''; Author = ''Vendor''; MovedAt = ''2026-12-23T10:00:00'' }'
+                'Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row @($objRow)) -Path $strFile'
+                '$arrOld = @(Read-RepairManifest -Path $strFile -Column @(''OriginalPath'', ''MovedPath'', ''SizeMB'', ''Title'', ''Subject'', ''Author'', ''MovedAt''))'
+                '$arrLine = @(ConvertTo-RepairCsvLine -Row $arrOld) + @(ConvertTo-RepairCsvLine -Row @($objRow) -NoHeader)'
+                'Write-RepairManifest -Line $arrLine -Path $strFile'
+                'if (Get-Module -Name SuiteCommon, ClientHealth) { ''MODULE'' } else { ''DONE'' }'
+            )
+            [System.IO.File]::WriteAllText($strChild, ($arrText -join "`r`n"), (New-Object -TypeName 'System.Text.UTF8Encoding' -ArgumentList $true))
+            $strHost = (Get-Process -Id $PID).Path
+            $arrOut = @(& $strHost -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $strChild 2>&1 | ForEach-Object { [string]$_ })
+            $arrOut | Should -Be @('DONE')
+            $arrBack = @(Import-Csv -LiteralPath $strFile)
+            $arrBack.Count | Should -Be 2
+            $arrBack[0].Title | Should -BeExactly "'=cmd"
+            $arrBack[1].Title | Should -BeExactly "'=cmd"
+            $arrBack[0].Subject | Should -BeExactly '-'
+            $arrBack[1].MovedPath | Should -BeExactly 'D:\Orphans\a.msi'
+        }
     }
 }
 

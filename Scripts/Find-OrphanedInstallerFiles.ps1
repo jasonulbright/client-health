@@ -559,6 +559,124 @@ end {
             }
         }
 
+        function ConvertTo-RepairCsvText {
+            # A text cell that a spreadsheet reads as a formula gets an apostrophe in front: a text that starts with a tab, a
+            # carriage return or a line feed, or with =, @, + or - after spaces. Number text such as -5, and a lone -, stay as they
+            # are. A value that is not text stays as it is.
+            param (
+                [AllowNull()]
+                [object]$Value
+            )
+            if ($Value -isnot [string]) {
+                return $Value
+            }
+            $strText = [string]$Value
+            if ($strText.Length -eq 0) {
+                return $strText
+            }
+            if (@([char]9, [char]13, [char]10) -contains $strText[0]) {
+                return ("'" + $strText)
+            }
+            $strCore = $strText.Trim([char[]](0..32))
+            if ($strCore.Length -eq 0) {
+                return $strText
+            }
+            if (@([char]'=', [char]'@') -contains $strCore[0]) {
+                return ("'" + $strText)
+            }
+            if (@([char]'+', [char]'-') -contains $strCore[0]) {
+                if (($strCore -ceq '-') -or ($strCore -match '\A[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\z')) {
+                    return $strText
+                }
+                return ("'" + $strText)
+            }
+            return $strText
+        }
+
+        function ConvertTo-RepairCsvLine {
+            # The CSV lines of the rows, with each text cell made safe for a spreadsheet. The first line is the header.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [object[]]$Row,
+
+                [switch]$NoHeader
+            )
+            $arrSafe = @(foreach ($objRow in $Row) {
+                    $hashCell = [ordered]@{}
+                    foreach ($objProperty in $objRow.PSObject.Properties) {
+                        $hashCell[$objProperty.Name] = ConvertTo-RepairCsvText -Value $objProperty.Value
+                    }
+                    [pscustomobject]$hashCell
+                })
+            if ($arrSafe.Count -eq 0) {
+                return
+            }
+            $arrLine = @($arrSafe | ConvertTo-Csv -NoTypeInformation)
+            if ($NoHeader) {
+                return @($arrLine | Select-Object -Skip 1)
+            }
+            return $arrLine
+        }
+
+        function Read-RepairManifest {
+            # The rows of a manifest of an earlier run, with the columns of this script only. No file, or an empty file, gives no
+            # row. A file that cannot be read throws, so that no file moves when the rows of the earlier run cannot be kept.
+            param (
+                [Parameter(Mandatory = $true)]
+                [string]$Path,
+
+                [Parameter(Mandatory = $true)]
+                [string[]]$Column
+            )
+            if ((-not [System.IO.File]::Exists($Path)) -or ((New-Object -TypeName 'System.IO.FileInfo' -ArgumentList $Path).Length -eq 0)) {
+                return
+            }
+            foreach ($objOld in @(Import-Csv -LiteralPath $Path -ErrorAction Stop)) {
+                $hashOld = [ordered]@{}
+                foreach ($strColumn in $Column) {
+                    $objCell = $objOld.PSObject.Properties[$strColumn]
+                    $hashOld[$strColumn] = $(if ($null -ne $objCell) { [string]$objCell.Value } else { '' })
+                }
+                [pscustomobject]$hashOld
+            }
+        }
+
+        function Write-RepairManifest {
+            # Writes the lines to a new file in the folder of the manifest, then puts that file in the place of the manifest in
+            # one step. A stop in the middle leaves the old manifest whole. The file is UTF-8 with a byte order mark.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [AllowEmptyString()]
+                [string[]]$Line,
+
+                [Parameter(Mandatory = $true)]
+                [string]$Path
+            )
+            if ($Line.Count -eq 0) {
+                return
+            }
+            $strTemp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
+            try {
+                [System.IO.File]::WriteAllText($strTemp, (($Line -join "`r`n") + "`r`n"), (New-Object -TypeName 'System.Text.UTF8Encoding' -ArgumentList $true))
+                if ([System.IO.File]::Exists($Path)) {
+                    [System.IO.File]::Replace($strTemp, $Path, [NullString]::Value)
+                } else {
+                    [System.IO.File]::Move($strTemp, $Path)
+                }
+                $strTemp = ''
+            } finally {
+                if (-not [string]::IsNullOrEmpty($strTemp)) {
+                    try {
+                        [System.IO.File]::Delete($strTemp)
+                    } catch {
+                        $null = $_
+                    }
+                }
+            }
+        }
+
         $strInstaller = Join-Path -Path $env:windir -ChildPath 'Installer'
         $objResult = [pscustomobject][ordered]@{
             ComputerName = $env:COMPUTERNAME
@@ -881,6 +999,21 @@ end {
             return $objResult
         }
         $strManifest = Join-Path -Path $strMoveTo -ChildPath 'InstallerOrphans.csv'
+        # The manifest keeps the rows of an earlier run. Each move writes the whole manifest again, in one step.
+        $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        try {
+            $arrOld = @(Read-RepairManifest -Path $strManifest -Column @('OriginalPath', 'MovedPath', 'SizeMB', 'Title', 'Subject', 'Author', 'MovedAt'))
+            foreach ($strLine in @(ConvertTo-RepairCsvLine -Row $arrOld)) {
+                $listLine.Add($strLine)
+            }
+        } catch {
+            $objResult.Status = 'NotRun'
+            $objResult.ExitCode = 3
+            $objResult.Message = ('No move: the manifest {0} of an earlier run cannot be read. {1} {2}' -f $strManifest, $_.Exception.Message, $strSummary)
+            Write-RepairLog -Level 'Error' -Message $objResult.Message
+            return $objResult
+        }
+        $boolPending = $false
         $intMoved = 0
         $intFailed = 0
         foreach ($objOrphan in $listOrphan) {
@@ -891,7 +1024,7 @@ end {
                 }
                 Move-Item -LiteralPath $objOrphan.Path -Destination $strTarget -ErrorAction Stop
                 $intMoved++
-                [pscustomobject][ordered]@{
+                $objRow = [pscustomobject][ordered]@{
                     OriginalPath = $objOrphan.Path
                     MovedPath = $strTarget
                     SizeMB = $objOrphan.SizeMB
@@ -899,11 +1032,25 @@ end {
                     Subject = $objOrphan.Subject
                     Author = $objOrphan.Author
                     MovedAt = (Get-Date).ToString('s')
-                } | Export-Csv -LiteralPath $strManifest -Append -NoTypeInformation -Encoding UTF8
+                }
+                # The row stays in the list when the write fails, so the next write holds it.
+                $boolPending = $true
+                foreach ($strLine in @(ConvertTo-RepairCsvLine -Row @($objRow) -NoHeader:($listLine.Count -gt 0))) {
+                    $listLine.Add($strLine)
+                }
+                Write-RepairManifest -Line $listLine.ToArray() -Path $strManifest
+                $boolPending = $false
                 Write-RepairLog -Message ('Moved {0} to {1}' -f $objOrphan.Path, $strTarget)
             } catch {
                 $intFailed++
                 Write-RepairLog -Level 'Error' -Message ('Move failed for {0}: {1}' -f $objOrphan.Path, $_.Exception.Message)
+            }
+        }
+        if ($boolPending) {
+            try {
+                Write-RepairManifest -Line $listLine.ToArray() -Path $strManifest
+            } catch {
+                Write-RepairLog -Level 'Error' -Message ('The manifest {0} does not list every moved file: {1}' -f $strManifest, $_.Exception.Message)
             }
         }
         $objResult.MovedTo = $strMoveTo

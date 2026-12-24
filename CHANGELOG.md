@@ -25,6 +25,9 @@ All notable changes to Client Health are documented in this file.
 - Wait for the running work before the window closes, so that the install source copies are removed.
 - Stop copying the install source to more computers when you cancel.
 - Look up each computer once, not once per row, in the matrix and in the repair list.
+- Put a quote before formula text in the orphan manifest. Numbers stay numbers.
+- Write the orphan manifest through a temporary file, so a stop keeps the old rows.
+- Stop the move when the orphan manifest of an earlier run cannot be read.
 
 ## [2026.12.23.0007] - 2026-12-23
 
