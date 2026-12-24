@@ -562,7 +562,7 @@ Describe 'Text of a CSV cell' {
 Describe 'Manifest of the orphan script' {
     BeforeAll {
         $script:strOrphan = Join-Path -Path $script:strRoot -ChildPath 'Scripts\Find-OrphanedInstallerFiles.ps1'
-        $script:arrManifestFunction = @('ConvertTo-RepairCsvText', 'ConvertTo-RepairCsvLine', 'Read-RepairManifest', 'Write-RepairManifest', 'Move-RepairOrphan')
+        $script:arrManifestFunction = @('ConvertTo-RepairCsvText', 'ConvertTo-RepairCsvLine', 'Read-RepairManifest', 'Write-RepairManifest', 'Move-RepairOrphan', 'Remove-RepairCreatedFolder')
         foreach ($strName in $script:arrManifestFunction) {
             . ([scriptblock]::Create((Get-FunctionText -Path $script:strOrphan -Name $strName)))
         }
@@ -983,11 +983,74 @@ Describe 'Manifest of the orphan script' {
             $script:strOrphanText | Should -Not -Match 'Move-Item -LiteralPath \$objOrphan'
         }
         It 'removes the folders that the run created when no file moved' {
+            # The statement of the script that follows the move runs here, with the variables that the script has at that place.
             $objIf = $script:objOrphanAst.Find({ param($Node) ($Node -is [System.Management.Automation.Language.IfStatementAst]) -and ($Node.Clauses[0].Item1.Extent.Text -match 'objMove\.Stopped') }, $true)
             $objIf | Should -Not -BeNullOrEmpty
-            $objIf.Clauses[0].Item2.Extent.Text | Should -Match 'Remove-Item -LiteralPath \$listCreated\[\$intAt\] -Force'
-            $objIf.Clauses[0].Item2.Extent.Text | Should -Not -Match '-Recurse'
-            $objIf.Clauses[0].Item2.Extent.Text | Should -Match "Status = 'NotRun'"
+            $strOuter = Join-Path -Path $TestDrive -ChildPath ('stop-' + [guid]::NewGuid().ToString('N'))
+            $strInner = Join-Path -Path $strOuter -ChildPath 'InstallerOrphans'
+            [void](New-Item -Path $strInner -ItemType Directory)
+            Set-Content -LiteralPath (Join-Path -Path $strInner -ChildPath 'InstallerOrphans.csv.lock') -Value '' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path -Path $strInner -ChildPath ('InstallerOrphans.csv.{0}.tmp' -f [guid]::NewGuid().ToString('N'))) -Value 'x' -Encoding ASCII
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $listCreated = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $listCreated.Add($strOuter)
+            $listCreated.Add($strInner)
+            $objMove = [pscustomobject]@{ Moved = 0; Failed = 0; Stopped = 'the manifest cannot be written.' }
+            $objResult = [pscustomobject]@{ Status = 'Healthy'; ExitCode = 0; Message = '' }
+            $strSummary = '1 orphan, 1 MB. 0 missing packages.'
+            # The statement reads these variables by name.
+            $null = $objMove, $objResult, $strSummary, $listCreated
+            $objBack = & ([scriptblock]::Create($objIf.Extent.Text))
+            $objBack.Status | Should -Be 'NotRun'
+            $objBack.ExitCode | Should -Be 3
+            $objBack.Message | Should -BeLike 'No move: the manifest cannot be written.*'
+            Test-Path -LiteralPath $strInner | Should -BeFalse
+            Test-Path -LiteralPath $strOuter | Should -BeFalse
+            @($script:listLog | Where-Object { $_ -like 'Warning:*' }).Count | Should -Be 0
+        }
+        It 'keeps the folders that the run created when a file moved' {
+            $objIf = $script:objOrphanAst.Find({ param($Node) ($Node -is [System.Management.Automation.Language.IfStatementAst]) -and ($Node.Clauses[0].Item1.Extent.Text -match 'objMove\.Stopped') }, $true)
+            $strBase = Join-Path -Path $TestDrive -ChildPath ('moved-' + [guid]::NewGuid().ToString('N'))
+            $script:strSource = Join-Path -Path $strBase -ChildPath 'Installer'
+            $strFolder = Join-Path -Path $strBase -ChildPath 'Orphans'
+            [void](New-Item -Path $script:strSource -ItemType Directory)
+            [void](New-Item -Path $strFolder -ItemType Directory)
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $listCreated = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $listCreated.Add($strFolder)
+            $objMove = Move-RepairOrphan -Orphan @(New-TestOrphan -Name 'a1.msi') -MoveTo $strFolder -Manifest (Join-Path -Path $strFolder -ChildPath 'InstallerOrphans.csv')
+            $objMove.Moved | Should -Be 1
+            $objResult = [pscustomobject]@{ Status = 'Healthy'; ExitCode = 0; Message = '' }
+            $strSummary = '1 orphan, 1 MB. 0 missing packages.'
+            # The statement reads these variables by name.
+            $null = $objMove, $objResult, $strSummary, $listCreated
+            $objBack = & ([scriptblock]::Create($objIf.Extent.Text))
+            $objBack | Should -BeNullOrEmpty
+            $objResult.Status | Should -Be 'Healthy'
+            @(Get-ChildItem -LiteralPath $strFolder -Force | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('a1.msi', 'InstallerOrphans.csv')
+        }
+        It 'keeps a created folder that holds a file, removes no other file and writes a warning' {
+            $strOuter = Join-Path -Path $TestDrive -ChildPath ('held-' + [guid]::NewGuid().ToString('N'))
+            $strInner = Join-Path -Path $strOuter -ChildPath 'InstallerOrphans'
+            [void](New-Item -Path $strInner -ItemType Directory)
+            foreach ($strName in 'a1.msi', 'InstallerOrphans.csv', 'InstallerOrphans.csv.lock', 'InstallerOrphans.csv.notes.tmp') {
+                Set-Content -LiteralPath (Join-Path -Path $strInner -ChildPath $strName) -Value 'x' -Encoding ASCII
+            }
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            Remove-RepairCreatedFolder -Path @($strOuter, $strInner)
+            @(Get-ChildItem -LiteralPath $strInner -Force | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('a1.msi', 'InstallerOrphans.csv', 'InstallerOrphans.csv.notes.tmp')
+            Test-Path -LiteralPath $strOuter | Should -BeTrue
+            @($script:listLog | Where-Object { $_ -like 'Warning: The folder * was not removed:*' }).Count | Should -Be 2
+        }
+        It 'does nothing for no folder and for a folder that is not there' {
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            { Remove-RepairCreatedFolder -Path @() } | Should -Not -Throw
+            { Remove-RepairCreatedFolder -Path @((Join-Path -Path $TestDrive -ChildPath 'not-there')) } | Should -Not -Throw
+            $script:listLog.Count | Should -Be 0
+        }
+        It 'removes a created folder with no recursion' {
+            $strText = Get-FunctionText -Path $script:strOrphan -Name 'Remove-RepairCreatedFolder'
+            $strText | Should -Not -Match '-Recurse|Remove-Item|Delete\([^)]*\$true'
         }
         It 'writes the rows of all files before the first move' {
             $strText = Get-FunctionText -Path $script:strOrphan -Name 'Move-RepairOrphan'

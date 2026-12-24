@@ -764,6 +764,35 @@ end {
             }
         }
 
+        function Remove-RepairCreatedFolder {
+            # Removes the folders that a run created and that hold no file, the deepest first. A lock file or a temporary file of
+            # the manifest that a stopped write left goes first. A folder that holds another item stays, and the log says so. No
+            # other file is removed.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [string[]]$Path
+            )
+            for ($intAt = $Path.Count - 1; $intAt -ge 0; $intAt--) {
+                $strFolder = $Path[$intAt]
+                try {
+                    if (-not [System.IO.Directory]::Exists($strFolder)) {
+                        continue
+                    }
+                    foreach ($strLeft in @([System.IO.Directory]::GetFiles($strFolder, 'InstallerOrphans.csv.*'))) {
+                        $strName = [System.IO.Path]::GetFileName($strLeft)
+                        if (($strName -eq 'InstallerOrphans.csv.lock') -or ($strName -match '\AInstallerOrphans\.csv\.[0-9a-f]{32}\.tmp\z')) {
+                            [System.IO.File]::Delete($strLeft)
+                        }
+                    }
+                    # Delete with no recursion throws when the folder holds an item.
+                    [System.IO.Directory]::Delete($strFolder)
+                } catch {
+                    Write-RepairLog -Level 'Warning' -Message ('The folder {0} was not removed: {1}' -f $strFolder, $_.Exception.Message)
+                }
+            }
+        }
+
         $strInstaller = Join-Path -Path $env:windir -ChildPath 'Installer'
         $objResult = [pscustomobject][ordered]@{
             ComputerName = $env:COMPUTERNAME
@@ -1088,10 +1117,8 @@ end {
         $strManifest = Join-Path -Path $strMoveTo -ChildPath 'InstallerOrphans.csv'
         $objMove = Move-RepairOrphan -Orphan $listOrphan.ToArray() -MoveTo $strMoveTo -Manifest $strManifest
         if (-not [string]::IsNullOrEmpty($objMove.Stopped)) {
-            # No file moved: the folders that this run created are empty and go away.
-            for ($intAt = $listCreated.Count - 1; $intAt -ge 0; $intAt--) {
-                Remove-Item -LiteralPath $listCreated[$intAt] -Force -ErrorAction SilentlyContinue
-            }
+            # No file moved: the folders that this run created go away.
+            Remove-RepairCreatedFolder -Path $listCreated.ToArray()
             $objResult.Status = 'NotRun'
             $objResult.ExitCode = 3
             $objResult.Message = ('No move: {0} {1}' -f $objMove.Stopped, $strSummary)
