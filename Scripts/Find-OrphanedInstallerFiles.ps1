@@ -598,9 +598,7 @@ end {
             param (
                 [Parameter(Mandatory = $true)]
                 [AllowEmptyCollection()]
-                [object[]]$Row,
-
-                [switch]$NoHeader
+                [object[]]$Row
             )
             $arrSafe = @(foreach ($objRow in $Row) {
                     $hashCell = [ordered]@{}
@@ -612,11 +610,7 @@ end {
             if ($arrSafe.Count -eq 0) {
                 return
             }
-            $arrLine = @($arrSafe | ConvertTo-Csv -NoTypeInformation)
-            if ($NoHeader) {
-                return @($arrLine | Select-Object -Skip 1)
-            }
-            return $arrLine
+            return @($arrSafe | ConvertTo-Csv -NoTypeInformation)
         }
 
         function Read-RepairManifest {
@@ -632,7 +626,7 @@ end {
             if ((-not [System.IO.File]::Exists($Path)) -or ((New-Object -TypeName 'System.IO.FileInfo' -ArgumentList $Path).Length -eq 0)) {
                 return
             }
-            foreach ($objOld in @(Import-Csv -LiteralPath $Path -ErrorAction Stop)) {
+            foreach ($objOld in @(Import-Csv -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop)) {
                 $hashOld = [ordered]@{}
                 foreach ($strColumn in $Column) {
                     $objCell = $objOld.PSObject.Properties[$strColumn]
@@ -674,6 +668,91 @@ end {
                         $null = $_
                     }
                 }
+            }
+        }
+
+        function Move-RepairOrphan {
+            # Moves the orphans to the folder and keeps the manifest of the folder. The manifest gets a row for each file before
+            # the first move, so a file that moved always has a row; a restore passes over a row whose file did not move. After
+            # the moves, the rows of the files that did not move leave the manifest. Stopped has a text when no file moved. A lock
+            # file keeps a second run out of the folder, because each run writes the whole manifest.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [object[]]$Orphan,
+
+                [Parameter(Mandatory = $true)]
+                [string]$MoveTo,
+
+                [Parameter(Mandatory = $true)]
+                [string]$Manifest
+            )
+            $objOut = [pscustomobject][ordered]@{
+                Moved = 0
+                Failed = 0
+                Stopped = ''
+            }
+            $objLock = $null
+            try {
+                $objLock = New-Object -TypeName 'System.IO.FileStream' -ArgumentList ($Manifest + '.lock'), ([System.IO.FileMode]::OpenOrCreate), ([System.IO.FileAccess]::ReadWrite), ([System.IO.FileShare]::None), 1, ([System.IO.FileOptions]::DeleteOnClose)
+            } catch {
+                $objOut.Stopped = ('another run uses the folder {0}, or the folder cannot be written. {1}' -f $MoveTo, $_.Exception.Message)
+                return $objOut
+            }
+            try {
+                try {
+                    $arrOld = @(Read-RepairManifest -Path $Manifest -Column @('OriginalPath', 'MovedPath', 'SizeMB', 'Title', 'Subject', 'Author', 'MovedAt'))
+                } catch {
+                    $objOut.Stopped = ('the manifest {0} of an earlier run cannot be read. {1}' -f $Manifest, $_.Exception.Message)
+                    return $objOut
+                }
+                $listPlan = New-Object -TypeName 'System.Collections.Generic.List[object]'
+                foreach ($objOrphan in $Orphan) {
+                    $listPlan.Add([pscustomobject][ordered]@{
+                            OriginalPath = $objOrphan.Path
+                            MovedPath = (Join-Path -Path $MoveTo -ChildPath $objOrphan.Name)
+                            SizeMB = $objOrphan.SizeMB
+                            Title = $objOrphan.Title
+                            Subject = $objOrphan.Subject
+                            Author = $objOrphan.Author
+                            MovedAt = ''
+                        })
+                }
+                try {
+                    Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row ($arrOld + $listPlan.ToArray())) -Path $Manifest
+                } catch {
+                    $objOut.Stopped = ('the manifest {0} cannot be written. {1}' -f $Manifest, $_.Exception.Message)
+                    return $objOut
+                }
+                $listDone = New-Object -TypeName 'System.Collections.Generic.List[object]'
+                foreach ($objRow in $listPlan) {
+                    try {
+                        if (Test-Path -LiteralPath $objRow.MovedPath) {
+                            throw ('A file is already at {0}.' -f $objRow.MovedPath)
+                        }
+                        Move-Item -LiteralPath $objRow.OriginalPath -Destination $objRow.MovedPath -ErrorAction Stop
+                        $objRow.MovedAt = (Get-Date).ToString('s')
+                        $listDone.Add($objRow)
+                        $objOut.Moved++
+                        Write-RepairLog -Message ('Moved {0} to {1}' -f $objRow.OriginalPath, $objRow.MovedPath)
+                    } catch {
+                        $objOut.Failed++
+                        Write-RepairLog -Level 'Error' -Message ('Move failed for {0}: {1}' -f $objRow.OriginalPath, $_.Exception.Message)
+                    }
+                }
+                try {
+                    $arrKeep = @($arrOld + $listDone.ToArray())
+                    if ($arrKeep.Count -eq 0) {
+                        [System.IO.File]::Delete($Manifest)
+                    } else {
+                        Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row $arrKeep) -Path $Manifest
+                    }
+                } catch {
+                    Write-RepairLog -Level 'Warning' -Message ('The manifest {0} was not written again: {1} It has a row for each file that moved, with no move time, and can have rows for files that did not move.' -f $Manifest, $_.Exception.Message)
+                }
+                return $objOut
+            } finally {
+                $objLock.Dispose()
             }
         }
 
@@ -999,60 +1078,16 @@ end {
             return $objResult
         }
         $strManifest = Join-Path -Path $strMoveTo -ChildPath 'InstallerOrphans.csv'
-        # The manifest keeps the rows of an earlier run. Each move writes the whole manifest again, in one step.
-        $listLine = New-Object -TypeName 'System.Collections.Generic.List[string]'
-        try {
-            $arrOld = @(Read-RepairManifest -Path $strManifest -Column @('OriginalPath', 'MovedPath', 'SizeMB', 'Title', 'Subject', 'Author', 'MovedAt'))
-            foreach ($strLine in @(ConvertTo-RepairCsvLine -Row $arrOld)) {
-                $listLine.Add($strLine)
-            }
-        } catch {
+        $objMove = Move-RepairOrphan -Orphan $listOrphan.ToArray() -MoveTo $strMoveTo -Manifest $strManifest
+        if (-not [string]::IsNullOrEmpty($objMove.Stopped)) {
             $objResult.Status = 'NotRun'
             $objResult.ExitCode = 3
-            $objResult.Message = ('No move: the manifest {0} of an earlier run cannot be read. {1} {2}' -f $strManifest, $_.Exception.Message, $strSummary)
+            $objResult.Message = ('No move: {0} {1}' -f $objMove.Stopped, $strSummary)
             Write-RepairLog -Level 'Error' -Message $objResult.Message
             return $objResult
         }
-        $boolPending = $false
-        $intMoved = 0
-        $intFailed = 0
-        foreach ($objOrphan in $listOrphan) {
-            $strTarget = Join-Path -Path $strMoveTo -ChildPath $objOrphan.Name
-            try {
-                if (Test-Path -LiteralPath $strTarget) {
-                    throw ('A file is already at {0}.' -f $strTarget)
-                }
-                Move-Item -LiteralPath $objOrphan.Path -Destination $strTarget -ErrorAction Stop
-                $intMoved++
-                $objRow = [pscustomobject][ordered]@{
-                    OriginalPath = $objOrphan.Path
-                    MovedPath = $strTarget
-                    SizeMB = $objOrphan.SizeMB
-                    Title = $objOrphan.Title
-                    Subject = $objOrphan.Subject
-                    Author = $objOrphan.Author
-                    MovedAt = (Get-Date).ToString('s')
-                }
-                # The row stays in the list when the write fails, so the next write holds it.
-                $boolPending = $true
-                foreach ($strLine in @(ConvertTo-RepairCsvLine -Row @($objRow) -NoHeader:($listLine.Count -gt 0))) {
-                    $listLine.Add($strLine)
-                }
-                Write-RepairManifest -Line $listLine.ToArray() -Path $strManifest
-                $boolPending = $false
-                Write-RepairLog -Message ('Moved {0} to {1}' -f $objOrphan.Path, $strTarget)
-            } catch {
-                $intFailed++
-                Write-RepairLog -Level 'Error' -Message ('Move failed for {0}: {1}' -f $objOrphan.Path, $_.Exception.Message)
-            }
-        }
-        if ($boolPending) {
-            try {
-                Write-RepairManifest -Line $listLine.ToArray() -Path $strManifest
-            } catch {
-                Write-RepairLog -Level 'Error' -Message ('The manifest {0} does not list every moved file: {1}' -f $strManifest, $_.Exception.Message)
-            }
-        }
+        $intMoved = $objMove.Moved
+        $intFailed = $objMove.Failed
         $objResult.MovedTo = $strMoveTo
         $objResult.Message = ('Moved {0} of {1} {6} to {2}; {3} failed. Manifest: {4}. {5} missing {7}.' -f $intMoved, $listOrphan.Count, $strMoveTo, $intFailed, $strManifest, $listMissing.Count, $(if ($listOrphan.Count -eq 1) { 'orphan' } else { 'orphans' }), $(if ($listMissing.Count -eq 1) { 'package' } else { 'packages' }))
         if ($intFailed -gt 0) {
