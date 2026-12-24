@@ -559,6 +559,252 @@ end {
             }
         }
 
+        function ConvertTo-RepairCsvText {
+            # A text cell that a spreadsheet reads as a formula gets an apostrophe in front: a text that starts with a tab, a
+            # carriage return or a line feed, or with =, @, + or - after spaces. Number text such as -5, and a lone -, stay as they
+            # are. A value that is not text stays as it is.
+            param (
+                [AllowNull()]
+                [object]$Value
+            )
+            if ($Value -isnot [string]) {
+                return $Value
+            }
+            $strText = [string]$Value
+            if ($strText.Length -eq 0) {
+                return $strText
+            }
+            if (@([char]9, [char]13, [char]10) -contains $strText[0]) {
+                return ("'" + $strText)
+            }
+            $strCore = $strText.Trim([char[]](0..32))
+            if ($strCore.Length -eq 0) {
+                return $strText
+            }
+            if (@([char]'=', [char]'@') -contains $strCore[0]) {
+                return ("'" + $strText)
+            }
+            if (@([char]'+', [char]'-') -contains $strCore[0]) {
+                if (($strCore -ceq '-') -or ($strCore -match '\A[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\z')) {
+                    return $strText
+                }
+                return ("'" + $strText)
+            }
+            return $strText
+        }
+
+        function ConvertTo-RepairCsvLine {
+            # The CSV lines of the rows, with each text cell made safe for a spreadsheet. The first line is the header.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [object[]]$Row
+            )
+            $arrSafe = @(foreach ($objRow in $Row) {
+                    $hashCell = [ordered]@{}
+                    foreach ($objProperty in $objRow.PSObject.Properties) {
+                        $hashCell[$objProperty.Name] = ConvertTo-RepairCsvText -Value $objProperty.Value
+                    }
+                    [pscustomobject]$hashCell
+                })
+            if ($arrSafe.Count -eq 0) {
+                return
+            }
+            return @($arrSafe | ConvertTo-Csv -NoTypeInformation)
+        }
+
+        function Read-RepairManifest {
+            # The rows of a manifest of an earlier run, with the columns of this script only. No file, or an empty file, gives no
+            # row. A file that cannot be read throws, so that no file moves when the rows of the earlier run cannot be kept.
+            param (
+                [Parameter(Mandatory = $true)]
+                [string]$Path,
+
+                [Parameter(Mandatory = $true)]
+                [string[]]$Column
+            )
+            if ((-not [System.IO.File]::Exists($Path)) -or ((New-Object -TypeName 'System.IO.FileInfo' -ArgumentList $Path).Length -eq 0)) {
+                return
+            }
+            foreach ($objOld in @(Import-Csv -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop)) {
+                $hashOld = [ordered]@{}
+                foreach ($strColumn in $Column) {
+                    $objCell = $objOld.PSObject.Properties[$strColumn]
+                    $hashOld[$strColumn] = $(if ($null -ne $objCell) { [string]$objCell.Value } else { '' })
+                }
+                [pscustomobject]$hashOld
+            }
+        }
+
+        function Write-RepairManifest {
+            # Writes the lines to a new file in the folder of the manifest, then puts that file in the place of the manifest in
+            # one step. A stop in the middle leaves the old manifest whole. The file is UTF-8 with a byte order mark. The token
+            # is in the name of the new file, so the run that wrote it can find it.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [AllowEmptyString()]
+                [string[]]$Line,
+
+                [Parameter(Mandatory = $true)]
+                [string]$Path,
+
+                [ValidatePattern('\A[0-9a-f]{32}\z')]
+                [string]$Token = [guid]::NewGuid().ToString('N')
+            )
+            if ($Line.Count -eq 0) {
+                return
+            }
+            $strTemp = '{0}.{1}.tmp' -f $Path, $Token
+            try {
+                [System.IO.File]::WriteAllText($strTemp, (($Line -join "`r`n") + "`r`n"), (New-Object -TypeName 'System.Text.UTF8Encoding' -ArgumentList $true))
+                if ([System.IO.File]::Exists($Path)) {
+                    [System.IO.File]::Replace($strTemp, $Path, [NullString]::Value)
+                } else {
+                    [System.IO.File]::Move($strTemp, $Path)
+                }
+                $strTemp = ''
+            } finally {
+                if (-not [string]::IsNullOrEmpty($strTemp)) {
+                    try {
+                        [System.IO.File]::Delete($strTemp)
+                    } catch {
+                        $null = $_
+                    }
+                }
+            }
+        }
+
+        function Move-RepairOrphan {
+            # Moves the orphans to the folder and keeps the manifest of the folder. The manifest gets a row for each file before
+            # the first move, so a file that moved always has a row; a restore passes over a row whose file did not move. After
+            # the moves, the rows of the files that are not in the folder leave the manifest. Stopped has a text when no file
+            # moved. A lock file keeps a second run out of the folder, because each run writes the whole manifest.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [object[]]$Orphan,
+
+                [Parameter(Mandatory = $true)]
+                [string]$MoveTo,
+
+                [Parameter(Mandatory = $true)]
+                [string]$Manifest,
+
+                [ValidatePattern('\A[0-9a-f]{32}\z')]
+                [string]$Token = [guid]::NewGuid().ToString('N')
+            )
+            $objOut = [pscustomobject][ordered]@{
+                Moved = 0
+                Failed = 0
+                Stopped = ''
+            }
+            $objLock = $null
+            try {
+                $objLock = New-Object -TypeName 'System.IO.FileStream' -ArgumentList ($Manifest + '.lock'), ([System.IO.FileMode]::OpenOrCreate), ([System.IO.FileAccess]::ReadWrite), ([System.IO.FileShare]::None), 1, ([System.IO.FileOptions]::DeleteOnClose)
+            } catch {
+                $objOut.Stopped = ('another run uses the folder {0}, or the folder cannot be written. {1}' -f $MoveTo, $_.Exception.Message)
+                return $objOut
+            }
+            try {
+                try {
+                    # A row with no move time whose file is not in the folder is a row of a file that did not move.
+                    $arrOld = @(Read-RepairManifest -Path $Manifest -Column @('OriginalPath', 'MovedPath', 'SizeMB', 'Title', 'Subject', 'Author', 'MovedAt') |
+                            Where-Object -FilterScript { (-not [string]::IsNullOrEmpty($_.MovedAt)) -or ((-not [string]::IsNullOrEmpty($_.MovedPath)) -and (Test-Path -LiteralPath $_.MovedPath -PathType Leaf)) })
+                } catch {
+                    $objOut.Stopped = ('the manifest {0} of an earlier run cannot be read. {1}' -f $Manifest, $_.Exception.Message)
+                    return $objOut
+                }
+                $listPlan = New-Object -TypeName 'System.Collections.Generic.List[object]'
+                foreach ($objOrphan in $Orphan) {
+                    $listPlan.Add([pscustomobject][ordered]@{
+                            OriginalPath = $objOrphan.Path
+                            MovedPath = (Join-Path -Path $MoveTo -ChildPath $objOrphan.Name)
+                            SizeMB = $objOrphan.SizeMB
+                            Title = $objOrphan.Title
+                            Subject = $objOrphan.Subject
+                            Author = $objOrphan.Author
+                            MovedAt = ''
+                        })
+                }
+                try {
+                    Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row ($arrOld + $listPlan.ToArray())) -Path $Manifest -Token $Token
+                } catch {
+                    $objOut.Stopped = ('the manifest {0} cannot be written. {1}' -f $Manifest, $_.Exception.Message)
+                    return $objOut
+                }
+                $listDone = New-Object -TypeName 'System.Collections.Generic.List[object]'
+                foreach ($objRow in $listPlan) {
+                    $boolStarted = $false
+                    try {
+                        if (Test-Path -LiteralPath $objRow.MovedPath) {
+                            throw ('A file is already at {0}.' -f $objRow.MovedPath)
+                        }
+                        $boolStarted = $true
+                        Move-Item -LiteralPath $objRow.OriginalPath -Destination $objRow.MovedPath -ErrorAction Stop
+                        $objRow.MovedAt = (Get-Date).ToString('s')
+                        $listDone.Add($objRow)
+                        $objOut.Moved++
+                        Write-RepairLog -Message ('Moved {0} to {1}' -f $objRow.OriginalPath, $objRow.MovedPath)
+                    } catch {
+                        $objOut.Failed++
+                        Write-RepairLog -Level 'Error' -Message ('Move failed for {0}: {1}' -f $objRow.OriginalPath, $_.Exception.Message)
+                        # A move that stops in the middle can leave the file, or a copy of it, in the folder. Its row stays.
+                        if ($boolStarted -and (Test-Path -LiteralPath $objRow.MovedPath -PathType Leaf)) {
+                            $listDone.Add($objRow)
+                        }
+                    }
+                }
+                try {
+                    $arrKeep = @($arrOld + $listDone.ToArray())
+                    if ($arrKeep.Count -eq 0) {
+                        [System.IO.File]::Delete($Manifest)
+                    } else {
+                        Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row $arrKeep) -Path $Manifest -Token $Token
+                    }
+                } catch {
+                    Write-RepairLog -Level 'Warning' -Message ('The manifest {0} was not written again: {1} It has a row for each file that moved, with no move time, and can have rows for files that did not move.' -f $Manifest, $_.Exception.Message)
+                }
+                return $objOut
+            } finally {
+                $objLock.Dispose()
+            }
+        }
+
+        function Remove-RepairCreatedFolder {
+            # Removes the folders that a run created and that hold no file, the deepest first. The lock file, and the temporary
+            # file of the manifest that has the token of this run in its name, go first. A folder that holds another item stays,
+            # and the log says so. No other file is removed.
+            param (
+                [Parameter(Mandatory = $true)]
+                [AllowEmptyCollection()]
+                [string[]]$Path,
+
+                [ValidatePattern('\A([0-9a-f]{32})?\z')]
+                [string]$Token = ''
+            )
+            for ($intAt = $Path.Count - 1; $intAt -ge 0; $intAt--) {
+                $strFolder = $Path[$intAt]
+                try {
+                    if (-not [System.IO.Directory]::Exists($strFolder)) {
+                        continue
+                    }
+                    $arrOwn = @('InstallerOrphans.csv.lock')
+                    if (-not [string]::IsNullOrEmpty($Token)) {
+                        $arrOwn += ('InstallerOrphans.csv.{0}.tmp' -f $Token)
+                    }
+                    foreach ($strOwn in $arrOwn) {
+                        # Delete throws nothing when the file is not there.
+                        [System.IO.File]::Delete((Join-Path -Path $strFolder -ChildPath $strOwn))
+                    }
+                    # Delete with no recursion throws when the folder holds an item.
+                    [System.IO.Directory]::Delete($strFolder)
+                } catch {
+                    Write-RepairLog -Level 'Warning' -Message ('The folder {0} was not removed: {1}' -f $strFolder, $_.Exception.Message)
+                }
+            }
+        }
+
         $strInstaller = Join-Path -Path $env:windir -ChildPath 'Installer'
         $objResult = [pscustomobject][ordered]@{
             ComputerName = $env:COMPUTERNAME
@@ -838,6 +1084,8 @@ end {
         # that this run creates, and the folder when it exists already, gets the administrator-only access list every time.
         $listCreated = New-Object -TypeName 'System.Collections.Generic.List[string]'
         $boolReused = $false
+        # The temporary file of the manifest has this token in its name. A cleanup removes that file only.
+        $strToken = [guid]::NewGuid().ToString('N')
         try {
             $listNew = New-Object -TypeName 'System.Collections.Generic.List[string]'
             $strLevel = $strMoveTo.TrimEnd('\')
@@ -871,9 +1119,7 @@ end {
             }
         } catch {
             $strWhy = $_.Exception.Message
-            for ($intAt = $listCreated.Count - 1; $intAt -ge 0; $intAt--) {
-                Remove-Item -LiteralPath $listCreated[$intAt] -Force -ErrorAction SilentlyContinue
-            }
+            Remove-RepairCreatedFolder -Path $listCreated.ToArray() -Token $strToken
             $objResult.Status = 'NotRun'
             $objResult.ExitCode = 3
             $objResult.Message = ('No move: the folder {0} is not safe. {1} Use a folder that only administrators can write, or remove this one. {2}' -f $strMoveTo, $strWhy, $strSummary)
@@ -881,31 +1127,18 @@ end {
             return $objResult
         }
         $strManifest = Join-Path -Path $strMoveTo -ChildPath 'InstallerOrphans.csv'
-        $intMoved = 0
-        $intFailed = 0
-        foreach ($objOrphan in $listOrphan) {
-            $strTarget = Join-Path -Path $strMoveTo -ChildPath $objOrphan.Name
-            try {
-                if (Test-Path -LiteralPath $strTarget) {
-                    throw ('A file is already at {0}.' -f $strTarget)
-                }
-                Move-Item -LiteralPath $objOrphan.Path -Destination $strTarget -ErrorAction Stop
-                $intMoved++
-                [pscustomobject][ordered]@{
-                    OriginalPath = $objOrphan.Path
-                    MovedPath = $strTarget
-                    SizeMB = $objOrphan.SizeMB
-                    Title = $objOrphan.Title
-                    Subject = $objOrphan.Subject
-                    Author = $objOrphan.Author
-                    MovedAt = (Get-Date).ToString('s')
-                } | Export-Csv -LiteralPath $strManifest -Append -NoTypeInformation -Encoding UTF8
-                Write-RepairLog -Message ('Moved {0} to {1}' -f $objOrphan.Path, $strTarget)
-            } catch {
-                $intFailed++
-                Write-RepairLog -Level 'Error' -Message ('Move failed for {0}: {1}' -f $objOrphan.Path, $_.Exception.Message)
-            }
+        $objMove = Move-RepairOrphan -Orphan $listOrphan.ToArray() -MoveTo $strMoveTo -Manifest $strManifest -Token $strToken
+        if (-not [string]::IsNullOrEmpty($objMove.Stopped)) {
+            # No file moved: the folders that this run created go away.
+            Remove-RepairCreatedFolder -Path $listCreated.ToArray() -Token $strToken
+            $objResult.Status = 'NotRun'
+            $objResult.ExitCode = 3
+            $objResult.Message = ('No move: {0} {1}' -f $objMove.Stopped, $strSummary)
+            Write-RepairLog -Level 'Error' -Message $objResult.Message
+            return $objResult
         }
+        $intMoved = $objMove.Moved
+        $intFailed = $objMove.Failed
         $objResult.MovedTo = $strMoveTo
         $objResult.Message = ('Moved {0} of {1} {6} to {2}; {3} failed. Manifest: {4}. {5} missing {7}.' -f $intMoved, $listOrphan.Count, $strMoveTo, $intFailed, $strManifest, $listMissing.Count, $(if ($listOrphan.Count -eq 1) { 'orphan' } else { 'orphans' }), $(if ($listMissing.Count -eq 1) { 'package' } else { 'packages' }))
         if ($intFailed -gt 0) {
