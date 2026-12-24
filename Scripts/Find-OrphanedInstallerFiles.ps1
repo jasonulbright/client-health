@@ -638,7 +638,8 @@ end {
 
         function Write-RepairManifest {
             # Writes the lines to a new file in the folder of the manifest, then puts that file in the place of the manifest in
-            # one step. A stop in the middle leaves the old manifest whole. The file is UTF-8 with a byte order mark.
+            # one step. A stop in the middle leaves the old manifest whole. The file is UTF-8 with a byte order mark. The token
+            # is in the name of the new file, so the run that wrote it can find it.
             param (
                 [Parameter(Mandatory = $true)]
                 [AllowEmptyCollection()]
@@ -646,12 +647,15 @@ end {
                 [string[]]$Line,
 
                 [Parameter(Mandatory = $true)]
-                [string]$Path
+                [string]$Path,
+
+                [ValidatePattern('\A[0-9a-f]{32}\z')]
+                [string]$Token = [guid]::NewGuid().ToString('N')
             )
             if ($Line.Count -eq 0) {
                 return
             }
-            $strTemp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
+            $strTemp = '{0}.{1}.tmp' -f $Path, $Token
             try {
                 [System.IO.File]::WriteAllText($strTemp, (($Line -join "`r`n") + "`r`n"), (New-Object -TypeName 'System.Text.UTF8Encoding' -ArgumentList $true))
                 if ([System.IO.File]::Exists($Path)) {
@@ -685,7 +689,10 @@ end {
                 [string]$MoveTo,
 
                 [Parameter(Mandatory = $true)]
-                [string]$Manifest
+                [string]$Manifest,
+
+                [ValidatePattern('\A[0-9a-f]{32}\z')]
+                [string]$Token = [guid]::NewGuid().ToString('N')
             )
             $objOut = [pscustomobject][ordered]@{
                 Moved = 0
@@ -721,7 +728,7 @@ end {
                         })
                 }
                 try {
-                    Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row ($arrOld + $listPlan.ToArray())) -Path $Manifest
+                    Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row ($arrOld + $listPlan.ToArray())) -Path $Manifest -Token $Token
                 } catch {
                     $objOut.Stopped = ('the manifest {0} cannot be written. {1}' -f $Manifest, $_.Exception.Message)
                     return $objOut
@@ -753,7 +760,7 @@ end {
                     if ($arrKeep.Count -eq 0) {
                         [System.IO.File]::Delete($Manifest)
                     } else {
-                        Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row $arrKeep) -Path $Manifest
+                        Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row $arrKeep) -Path $Manifest -Token $Token
                     }
                 } catch {
                     Write-RepairLog -Level 'Warning' -Message ('The manifest {0} was not written again: {1} It has a row for each file that moved, with no move time, and can have rows for files that did not move.' -f $Manifest, $_.Exception.Message)
@@ -765,13 +772,16 @@ end {
         }
 
         function Remove-RepairCreatedFolder {
-            # Removes the folders that a run created and that hold no file, the deepest first. A lock file or a temporary file of
-            # the manifest that a stopped write left goes first. A folder that holds another item stays, and the log says so. No
-            # other file is removed.
+            # Removes the folders that a run created and that hold no file, the deepest first. The lock file, and the temporary
+            # file of the manifest that has the token of this run in its name, go first. A folder that holds another item stays,
+            # and the log says so. No other file is removed.
             param (
                 [Parameter(Mandatory = $true)]
                 [AllowEmptyCollection()]
-                [string[]]$Path
+                [string[]]$Path,
+
+                [ValidatePattern('\A([0-9a-f]{32})?\z')]
+                [string]$Token = ''
             )
             for ($intAt = $Path.Count - 1; $intAt -ge 0; $intAt--) {
                 $strFolder = $Path[$intAt]
@@ -779,11 +789,13 @@ end {
                     if (-not [System.IO.Directory]::Exists($strFolder)) {
                         continue
                     }
-                    foreach ($strLeft in @([System.IO.Directory]::GetFiles($strFolder, 'InstallerOrphans.csv.*'))) {
-                        $strName = [System.IO.Path]::GetFileName($strLeft)
-                        if (($strName -eq 'InstallerOrphans.csv.lock') -or ($strName -match '\AInstallerOrphans\.csv\.[0-9a-f]{32}\.tmp\z')) {
-                            [System.IO.File]::Delete($strLeft)
-                        }
+                    $arrOwn = @('InstallerOrphans.csv.lock')
+                    if (-not [string]::IsNullOrEmpty($Token)) {
+                        $arrOwn += ('InstallerOrphans.csv.{0}.tmp' -f $Token)
+                    }
+                    foreach ($strOwn in $arrOwn) {
+                        # Delete throws nothing when the file is not there.
+                        [System.IO.File]::Delete((Join-Path -Path $strFolder -ChildPath $strOwn))
                     }
                     # Delete with no recursion throws when the folder holds an item.
                     [System.IO.Directory]::Delete($strFolder)
@@ -1072,6 +1084,8 @@ end {
         # that this run creates, and the folder when it exists already, gets the administrator-only access list every time.
         $listCreated = New-Object -TypeName 'System.Collections.Generic.List[string]'
         $boolReused = $false
+        # The temporary file of the manifest has this token in its name. A cleanup removes that file only.
+        $strToken = [guid]::NewGuid().ToString('N')
         try {
             $listNew = New-Object -TypeName 'System.Collections.Generic.List[string]'
             $strLevel = $strMoveTo.TrimEnd('\')
@@ -1105,9 +1119,7 @@ end {
             }
         } catch {
             $strWhy = $_.Exception.Message
-            for ($intAt = $listCreated.Count - 1; $intAt -ge 0; $intAt--) {
-                Remove-Item -LiteralPath $listCreated[$intAt] -Force -ErrorAction SilentlyContinue
-            }
+            Remove-RepairCreatedFolder -Path $listCreated.ToArray() -Token $strToken
             $objResult.Status = 'NotRun'
             $objResult.ExitCode = 3
             $objResult.Message = ('No move: the folder {0} is not safe. {1} Use a folder that only administrators can write, or remove this one. {2}' -f $strMoveTo, $strWhy, $strSummary)
@@ -1115,10 +1127,10 @@ end {
             return $objResult
         }
         $strManifest = Join-Path -Path $strMoveTo -ChildPath 'InstallerOrphans.csv'
-        $objMove = Move-RepairOrphan -Orphan $listOrphan.ToArray() -MoveTo $strMoveTo -Manifest $strManifest
+        $objMove = Move-RepairOrphan -Orphan $listOrphan.ToArray() -MoveTo $strMoveTo -Manifest $strManifest -Token $strToken
         if (-not [string]::IsNullOrEmpty($objMove.Stopped)) {
             # No file moved: the folders that this run created go away.
-            Remove-RepairCreatedFolder -Path $listCreated.ToArray()
+            Remove-RepairCreatedFolder -Path $listCreated.ToArray() -Token $strToken
             $objResult.Status = 'NotRun'
             $objResult.ExitCode = 3
             $objResult.Message = ('No move: {0} {1}' -f $objMove.Stopped, $strSummary)

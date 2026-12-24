@@ -971,6 +971,13 @@ Describe 'Manifest of the orphan script' {
         BeforeAll {
             $script:objOrphanAst = [System.Management.Automation.Language.Parser]::ParseFile($script:strOrphan, [ref]$null, [ref]$null)
             $script:strOrphanText = [System.IO.File]::ReadAllText($script:strOrphan)
+            # The statements of the script that set up the move folder: from the list of created folders to the end of the try
+            # statement whose catch reports a folder that is not safe.
+            function Get-TestFolderSetupText {
+                $objFirst = $script:objOrphanAst.Find({ param($Node) ($Node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($Node.Left.Extent.Text -eq '$listCreated') }, $true)
+                $objTry = $script:objOrphanAst.Find({ param($Node) ($Node -is [System.Management.Automation.Language.TryStatementAst]) -and ($Node.CatchClauses.Count -eq 1) -and ($Node.CatchClauses[0].Extent.Text -match 'is not safe\. \{1\} Use a folder') }, $true)
+                return $objFirst.Extent.StartScriptPosition.GetFullScript().Substring($objFirst.Extent.StartOffset, ($objTry.Extent.EndOffset - $objFirst.Extent.StartOffset))
+            }
         }
         It 'writes the manifest with its own functions and not with Export-Csv' {
             $script:strOrphanText | Should -Not -Match 'Export-Csv'
@@ -990,7 +997,8 @@ Describe 'Manifest of the orphan script' {
             $strInner = Join-Path -Path $strOuter -ChildPath 'InstallerOrphans'
             [void](New-Item -Path $strInner -ItemType Directory)
             Set-Content -LiteralPath (Join-Path -Path $strInner -ChildPath 'InstallerOrphans.csv.lock') -Value '' -Encoding ASCII
-            Set-Content -LiteralPath (Join-Path -Path $strInner -ChildPath ('InstallerOrphans.csv.{0}.tmp' -f [guid]::NewGuid().ToString('N'))) -Value 'x' -Encoding ASCII
+            $strToken = [guid]::NewGuid().ToString('N')
+            Set-Content -LiteralPath (Join-Path -Path $strInner -ChildPath ('InstallerOrphans.csv.{0}.tmp' -f $strToken)) -Value 'x' -Encoding ASCII
             $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
             $listCreated = New-Object -TypeName 'System.Collections.Generic.List[string]'
             $listCreated.Add($strOuter)
@@ -999,7 +1007,7 @@ Describe 'Manifest of the orphan script' {
             $objResult = [pscustomobject]@{ Status = 'Healthy'; ExitCode = 0; Message = '' }
             $strSummary = '1 orphan, 1 MB. 0 missing packages.'
             # The statement reads these variables by name.
-            $null = $objMove, $objResult, $strSummary, $listCreated
+            $null = $objMove, $objResult, $strSummary, $listCreated, $strToken
             $objBack = & ([scriptblock]::Create($objIf.Extent.Text))
             $objBack.Status | Should -Be 'NotRun'
             $objBack.ExitCode | Should -Be 3
@@ -1018,12 +1026,13 @@ Describe 'Manifest of the orphan script' {
             $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
             $listCreated = New-Object -TypeName 'System.Collections.Generic.List[string]'
             $listCreated.Add($strFolder)
-            $objMove = Move-RepairOrphan -Orphan @(New-TestOrphan -Name 'a1.msi') -MoveTo $strFolder -Manifest (Join-Path -Path $strFolder -ChildPath 'InstallerOrphans.csv')
+            $strToken = [guid]::NewGuid().ToString('N')
+            $objMove = Move-RepairOrphan -Orphan @(New-TestOrphan -Name 'a1.msi') -MoveTo $strFolder -Manifest (Join-Path -Path $strFolder -ChildPath 'InstallerOrphans.csv') -Token $strToken
             $objMove.Moved | Should -Be 1
             $objResult = [pscustomobject]@{ Status = 'Healthy'; ExitCode = 0; Message = '' }
             $strSummary = '1 orphan, 1 MB. 0 missing packages.'
             # The statement reads these variables by name.
-            $null = $objMove, $objResult, $strSummary, $listCreated
+            $null = $objMove, $objResult, $strSummary, $listCreated, $strToken
             $objBack = & ([scriptblock]::Create($objIf.Extent.Text))
             $objBack | Should -BeNullOrEmpty
             $objResult.Status | Should -Be 'Healthy'
@@ -1047,6 +1056,83 @@ Describe 'Manifest of the orphan script' {
             { Remove-RepairCreatedFolder -Path @() } | Should -Not -Throw
             { Remove-RepairCreatedFolder -Path @((Join-Path -Path $TestDrive -ChildPath 'not-there')) } | Should -Not -Throw
             $script:listLog.Count | Should -Be 0
+        }
+        It 'keeps a temporary file of the manifest that has the token of another run, and the folder that holds it' {
+            $strFolder = Join-Path -Path $TestDrive -ChildPath ('foreign-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -Path $strFolder -ItemType Directory)
+            $strToken = [guid]::NewGuid().ToString('N')
+            $strForeign = 'InstallerOrphans.csv.{0}.tmp' -f [guid]::NewGuid().ToString('N')
+            Set-Content -LiteralPath (Join-Path -Path $strFolder -ChildPath $strForeign) -Value 'x' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path -Path $strFolder -ChildPath ('InstallerOrphans.csv.{0}.tmp' -f $strToken)) -Value 'x' -Encoding ASCII
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            Remove-RepairCreatedFolder -Path @($strFolder) -Token $strToken
+            @(Get-ChildItem -LiteralPath $strFolder -Force | ForEach-Object { $_.Name }) | Should -Be @($strForeign)
+            @($script:listLog | Where-Object { $_ -like 'Warning: The folder * was not removed:*' }).Count | Should -Be 1
+        }
+        It 'removes no temporary file when it gets no token' {
+            $strFolder = Join-Path -Path $TestDrive -ChildPath ('notoken-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -Path $strFolder -ItemType Directory)
+            $strTemp = 'InstallerOrphans.csv.{0}.tmp' -f [guid]::NewGuid().ToString('N')
+            Set-Content -LiteralPath (Join-Path -Path $strFolder -ChildPath $strTemp) -Value 'x' -Encoding ASCII
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            Remove-RepairCreatedFolder -Path @($strFolder)
+            @(Get-ChildItem -LiteralPath $strFolder -Force | ForEach-Object { $_.Name }) | Should -Be @($strTemp)
+            { Remove-RepairCreatedFolder -Path @($strFolder) -Token '*' } | Should -Throw
+        }
+        It 'gives the token of the run to the move, to both cleanups and to the name of the temporary file' {
+            $script:strOrphanText | Should -Match 'Move-RepairOrphan -Orphan \$listOrphan\.ToArray\(\) -MoveTo \$strMoveTo -Manifest \$strManifest -Token \$strToken'
+            @([regex]::Matches($script:strOrphanText, 'Remove-RepairCreatedFolder -Path \$listCreated\.ToArray\(\) -Token \$strToken')).Count | Should -Be 2
+            @([regex]::Matches((Get-FunctionText -Path $script:strOrphan -Name 'Move-RepairOrphan'), 'Write-RepairManifest [^\r\n]* -Token \$Token')).Count | Should -Be 2
+            (Get-FunctionText -Path $script:strOrphan -Name 'Write-RepairManifest') | Should -Match "'\{0\}\.\{1\}\.tmp' -f \$Path, \$Token"
+            $script:strOrphanText | Should -Not -Match 'Remove-Item -LiteralPath \$listCreated'
+        }
+        It 'removes the folders that the run created when the folder is not safe, and the result is NotRun' {
+            $strBase = Join-Path -Path $TestDrive -ChildPath ('unsafe-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -Path $strBase -ItemType Directory)
+            $strMoveTo = Join-Path -Path $strBase -ChildPath 'Logs\InstallerOrphans'
+            function Protect-RepairFolder { param([string]$Path) $null = $Path }
+            function Test-RepairFolderTrust { param([string]$Path, [switch]$SkipRights, [switch]$SkipParentRights) $null = $Path, $SkipRights, $SkipParentRights; return 'Users can write the folder.' }
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $objResult = [pscustomobject]@{ Status = 'Healthy'; ExitCode = 0; Message = '' }
+            $strSummary = '1 orphan, 1 MB. 0 missing packages.'
+            $null = $strMoveTo, $objResult, $strSummary
+            $objBack = & ([scriptblock]::Create((Get-TestFolderSetupText)))
+            $objBack.Status | Should -Be 'NotRun'
+            $objBack.ExitCode | Should -Be 3
+            $objBack.Message | Should -BeLike 'No move: the folder * is not safe. Users can write the folder.*'
+            Test-Path -LiteralPath (Join-Path -Path $strBase -ChildPath 'Logs') | Should -BeFalse
+            Test-Path -LiteralPath $strBase | Should -BeTrue
+            @($script:listLog | Where-Object { $_ -like 'Warning:*' }).Count | Should -Be 0
+        }
+        It 'keeps a created folder that was not empty when it was created, with its file, and writes a warning' {
+            $strBase = Join-Path -Path $TestDrive -ChildPath ('notempty-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -Path $strBase -ItemType Directory)
+            $strMoveTo = Join-Path -Path $strBase -ChildPath 'InstallerOrphans'
+            # Another process puts a file into the folder between the creation and the test.
+            function Protect-RepairFolder { param([string]$Path) Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath 'planted.msi') -Value 'x' -Encoding ASCII }
+            function Test-RepairFolderTrust { param([string]$Path, [switch]$SkipRights, [switch]$SkipParentRights) $null = $Path, $SkipRights, $SkipParentRights; return '' }
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $objResult = [pscustomobject]@{ Status = 'Healthy'; ExitCode = 0; Message = '' }
+            $strSummary = '1 orphan, 1 MB. 0 missing packages.'
+            $null = $strMoveTo, $objResult, $strSummary
+            $objBack = & ([scriptblock]::Create((Get-TestFolderSetupText)))
+            $objBack.Status | Should -Be 'NotRun'
+            $objBack.Message | Should -BeLike '*was not empty when it was created.*'
+            Test-Path -LiteralPath (Join-Path -Path $strMoveTo -ChildPath 'planted.msi') -PathType Leaf | Should -BeTrue
+            @($script:listLog | Where-Object { $_ -like 'Warning: The folder * was not removed:*' }).Count | Should -Be 1
+        }
+        It 'removes no folder that was there before the run when the folder is not safe' {
+            $strMoveTo = Join-Path -Path $TestDrive -ChildPath ('reused-' + [guid]::NewGuid().ToString('N'))
+            [void](New-Item -Path $strMoveTo -ItemType Directory)
+            function Protect-RepairFolder { param([string]$Path) $null = $Path }
+            function Test-RepairFolderTrust { param([string]$Path, [switch]$SkipRights, [switch]$SkipParentRights) $null = $Path, $SkipRights, $SkipParentRights; return 'Another account owns the folder.' }
+            $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            $objResult = [pscustomobject]@{ Status = 'Healthy'; ExitCode = 0; Message = '' }
+            $strSummary = '1 orphan, 1 MB. 0 missing packages.'
+            $null = $strMoveTo, $objResult, $strSummary
+            $objBack = & ([scriptblock]::Create((Get-TestFolderSetupText)))
+            $objBack.Status | Should -Be 'NotRun'
+            Test-Path -LiteralPath $strMoveTo -PathType Container | Should -BeTrue
         }
         It 'removes a created folder with no recursion' {
             $strText = Get-FunctionText -Path $script:strOrphan -Name 'Remove-RepairCreatedFolder'
