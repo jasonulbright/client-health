@@ -674,8 +674,8 @@ end {
         function Move-RepairOrphan {
             # Moves the orphans to the folder and keeps the manifest of the folder. The manifest gets a row for each file before
             # the first move, so a file that moved always has a row; a restore passes over a row whose file did not move. After
-            # the moves, the rows of the files that did not move leave the manifest. Stopped has a text when no file moved. A lock
-            # file keeps a second run out of the folder, because each run writes the whole manifest.
+            # the moves, the rows of the files that are not in the folder leave the manifest. Stopped has a text when no file
+            # moved. A lock file keeps a second run out of the folder, because each run writes the whole manifest.
             param (
                 [Parameter(Mandatory = $true)]
                 [AllowEmptyCollection()]
@@ -701,7 +701,9 @@ end {
             }
             try {
                 try {
-                    $arrOld = @(Read-RepairManifest -Path $Manifest -Column @('OriginalPath', 'MovedPath', 'SizeMB', 'Title', 'Subject', 'Author', 'MovedAt'))
+                    # A row with no move time whose file is not in the folder is a row of a file that did not move.
+                    $arrOld = @(Read-RepairManifest -Path $Manifest -Column @('OriginalPath', 'MovedPath', 'SizeMB', 'Title', 'Subject', 'Author', 'MovedAt') |
+                            Where-Object -FilterScript { (-not [string]::IsNullOrEmpty($_.MovedAt)) -or ((-not [string]::IsNullOrEmpty($_.MovedPath)) -and (Test-Path -LiteralPath $_.MovedPath -PathType Leaf)) })
                 } catch {
                     $objOut.Stopped = ('the manifest {0} of an earlier run cannot be read. {1}' -f $Manifest, $_.Exception.Message)
                     return $objOut
@@ -726,10 +728,12 @@ end {
                 }
                 $listDone = New-Object -TypeName 'System.Collections.Generic.List[object]'
                 foreach ($objRow in $listPlan) {
+                    $boolStarted = $false
                     try {
                         if (Test-Path -LiteralPath $objRow.MovedPath) {
                             throw ('A file is already at {0}.' -f $objRow.MovedPath)
                         }
+                        $boolStarted = $true
                         Move-Item -LiteralPath $objRow.OriginalPath -Destination $objRow.MovedPath -ErrorAction Stop
                         $objRow.MovedAt = (Get-Date).ToString('s')
                         $listDone.Add($objRow)
@@ -738,6 +742,10 @@ end {
                     } catch {
                         $objOut.Failed++
                         Write-RepairLog -Level 'Error' -Message ('Move failed for {0}: {1}' -f $objRow.OriginalPath, $_.Exception.Message)
+                        # A move that stops in the middle can leave the file, or a copy of it, in the folder. Its row stays.
+                        if ($boolStarted -and (Test-Path -LiteralPath $objRow.MovedPath -PathType Leaf)) {
+                            $listDone.Add($objRow)
+                        }
                     }
                 }
                 try {
@@ -1080,6 +1088,10 @@ end {
         $strManifest = Join-Path -Path $strMoveTo -ChildPath 'InstallerOrphans.csv'
         $objMove = Move-RepairOrphan -Orphan $listOrphan.ToArray() -MoveTo $strMoveTo -Manifest $strManifest
         if (-not [string]::IsNullOrEmpty($objMove.Stopped)) {
+            # No file moved: the folders that this run created are empty and go away.
+            for ($intAt = $listCreated.Count - 1; $intAt -ge 0; $intAt--) {
+                Remove-Item -LiteralPath $listCreated[$intAt] -Force -ErrorAction SilentlyContinue
+            }
             $objResult.Status = 'NotRun'
             $objResult.ExitCode = 3
             $objResult.Message = ('No move: {0} {1}' -f $objMove.Stopped, $strSummary)

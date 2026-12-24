@@ -782,6 +782,8 @@ Describe 'Manifest of the orphan script' {
             [void](New-Item -Path $script:strFolder -ItemType Directory)
             $script:strFile = Join-Path -Path $script:strFolder -ChildPath 'InstallerOrphans.csv'
             $script:listLog = New-Object -TypeName 'System.Collections.Generic.List[string]'
+            # A handle that lets other handles read the manifest and stops a replace or a delete of it.
+            $script:objHold = $null
             $script:arrOrphan = @(
                 (New-TestOrphan -Name 'a1.msi' -Title '=cmd|'' /C calc''!A0' -Subject '-' -Author '@vendor')
                 (New-TestOrphan -Name 'b2.msp' -Title 'Patch' -Subject '+1+1' -Author 'Vendor')
@@ -789,8 +791,9 @@ Describe 'Manifest of the orphan script' {
             )
         }
         AfterEach {
-            if (Test-Path -LiteralPath $script:strFile) {
-                Set-ItemProperty -LiteralPath $script:strFile -Name IsReadOnly -Value $false
+            if ($null -ne $script:objHold) {
+                $script:objHold.Dispose()
+                $script:objHold = $null
             }
         }
         It 'moves each file and writes one row for it, with safe text, the size as a number and the move time' {
@@ -880,8 +883,10 @@ Describe 'Manifest of the orphan script' {
         It 'moves no file when the manifest cannot be written' {
             New-TestManifestRow -Name 'old1.msi' | Export-Csv -LiteralPath $script:strFile -NoTypeInformation -Encoding UTF8
             $strBefore = [System.IO.File]::ReadAllText($script:strFile)
-            Set-ItemProperty -LiteralPath $script:strFile -Name IsReadOnly -Value $true
+            $script:objHold = [System.IO.File]::Open($script:strFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
             $objOut = Move-RepairOrphan -Orphan $script:arrOrphan -MoveTo $script:strFolder -Manifest $script:strFile
+            $script:objHold.Dispose()
+            $script:objHold = $null
             $objOut.Stopped | Should -BeLike 'the manifest * cannot be written.*'
             $objOut.Moved | Should -Be 0
             @(Get-ChildItem -LiteralPath $script:strSource -Force).Count | Should -Be 3
@@ -908,9 +913,13 @@ Describe 'Manifest of the orphan script' {
         It 'keeps the row of each moved file and writes a warning when the last write fails' {
             Mock -CommandName Move-Item -MockWith {
                 [System.IO.File]::Move([string]@($LiteralPath)[0], [string]$Destination)
-                Set-ItemProperty -LiteralPath $script:strFile -Name IsReadOnly -Value $true
+                if ($null -eq $script:objHold) {
+                    $script:objHold = [System.IO.File]::Open($script:strFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+                }
             }
             $objOut = Move-RepairOrphan -Orphan $script:arrOrphan -MoveTo $script:strFolder -Manifest $script:strFile
+            $script:objHold.Dispose()
+            $script:objHold = $null
             $objOut.Moved | Should -Be 3
             $objOut.Failed | Should -Be 0
             $objOut.Stopped | Should -Be ''
@@ -919,6 +928,33 @@ Describe 'Manifest of the orphan script' {
             foreach ($objRow in $arrBack) { Test-Path -LiteralPath $objRow.MovedPath -PathType Leaf | Should -BeTrue }
             @($script:listLog | Where-Object { $_ -like 'Warning: The manifest * was not written again:*' }).Count | Should -Be 1
             @(Get-TestTempFile -Folder $script:strFolder).Count | Should -Be 0
+        }
+        It 'keeps the row of a file that is in the folder after a move that stopped in the middle, and counts it as failed' {
+            Mock -CommandName Move-Item -MockWith {
+                [System.IO.File]::Copy([string]@($LiteralPath)[0], [string]$Destination)
+                throw 'the source cannot be removed'
+            }
+            $objOut = Move-RepairOrphan -Orphan @($script:arrOrphan[0]) -MoveTo $script:strFolder -Manifest $script:strFile
+            $objOut.Moved | Should -Be 0
+            $objOut.Failed | Should -Be 1
+            Test-Path -LiteralPath (Join-Path -Path $script:strSource -ChildPath 'a1.msi') | Should -BeTrue
+            $arrBack = @(Import-Csv -LiteralPath $script:strFile)
+            $arrBack.Count | Should -Be 1
+            $arrBack[0].MovedPath | Should -BeExactly (Join-Path -Path $script:strFolder -ChildPath 'a1.msi')
+            $arrBack[0].MovedAt | Should -BeExactly ''
+        }
+        It 'removes an earlier row that has no move time and no file in the folder' {
+            $strKept = Join-Path -Path $script:strFolder -ChildPath 'kept.msi'
+            Set-Content -LiteralPath $strKept -Value 'x' -Encoding ASCII
+            $arrEarlier = @(
+                [pscustomobject][ordered]@{ OriginalPath = 'C:\Windows\Installer\gone.msi'; MovedPath = (Join-Path -Path $script:strFolder -ChildPath 'gone.msi'); SizeMB = 1; Title = 't'; Subject = 's'; Author = 'a'; MovedAt = '' }
+                [pscustomobject][ordered]@{ OriginalPath = 'C:\Windows\Installer\kept.msi'; MovedPath = $strKept; SizeMB = 1; Title = 't'; Subject = 's'; Author = 'a'; MovedAt = '' }
+                (New-TestManifestRow -Name 'old1.msi')
+            )
+            Write-RepairManifest -Line @(ConvertTo-RepairCsvLine -Row $arrEarlier) -Path $script:strFile
+            $objOut = Move-RepairOrphan -Orphan @($script:arrOrphan[0]) -MoveTo $script:strFolder -Manifest $script:strFile
+            $objOut.Moved | Should -Be 1
+            @(Import-Csv -LiteralPath $script:strFile | ForEach-Object { [System.IO.Path]::GetFileName($_.OriginalPath) }) | Should -Be @('kept.msi', 'old1.msi', 'a1.msi')
         }
         It 'writes rows that the restore accepts: full paths with no added character' {
             $null = Move-RepairOrphan -Orphan $script:arrOrphan -MoveTo $script:strFolder -Manifest $script:strFile
@@ -945,6 +981,13 @@ Describe 'Manifest of the orphan script' {
             @($script:objOrphanAst.FindAll({ param($Node) ($Node -is [System.Management.Automation.Language.CommandAst]) -and ($Node.GetCommandName() -eq 'Move-RepairOrphan') }, $true)).Count | Should -Be 1
             $script:strOrphanText | Should -Match 'Move-RepairOrphan -Orphan \$listOrphan\.ToArray\(\) -MoveTo \$strMoveTo -Manifest \$strManifest'
             $script:strOrphanText | Should -Not -Match 'Move-Item -LiteralPath \$objOrphan'
+        }
+        It 'removes the folders that the run created when no file moved' {
+            $objIf = $script:objOrphanAst.Find({ param($Node) ($Node -is [System.Management.Automation.Language.IfStatementAst]) -and ($Node.Clauses[0].Item1.Extent.Text -match 'objMove\.Stopped') }, $true)
+            $objIf | Should -Not -BeNullOrEmpty
+            $objIf.Clauses[0].Item2.Extent.Text | Should -Match 'Remove-Item -LiteralPath \$listCreated\[\$intAt\] -Force'
+            $objIf.Clauses[0].Item2.Extent.Text | Should -Not -Match '-Recurse'
+            $objIf.Clauses[0].Item2.Extent.Text | Should -Match "Status = 'NotRun'"
         }
         It 'writes the rows of all files before the first move' {
             $strText = Get-FunctionText -Path $script:strOrphan -Name 'Move-RepairOrphan'
