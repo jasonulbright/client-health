@@ -1083,7 +1083,7 @@ Describe 'Manifest of the orphan script' {
             $script:strOrphanText | Should -Match 'Move-RepairOrphan -Orphan \$listOrphan\.ToArray\(\) -MoveTo \$strMoveTo -Manifest \$strManifest -Token \$strToken'
             @([regex]::Matches($script:strOrphanText, 'Remove-RepairCreatedFolder -Path \$listCreated\.ToArray\(\) -Token \$strToken')).Count | Should -Be 2
             @([regex]::Matches((Get-FunctionText -Path $script:strOrphan -Name 'Move-RepairOrphan'), 'Write-RepairManifest [^\r\n]* -Token \$Token')).Count | Should -Be 2
-            (Get-FunctionText -Path $script:strOrphan -Name 'Write-RepairManifest') | Should -Match "'\{0\}\.\{1\}\.tmp' -f \$Path, \$Token"
+            (Get-FunctionText -Path $script:strOrphan -Name 'Write-RepairManifest') | Should -Match '''\{0\}\.\{1\}\.tmp'' -f \$Path, \$Token'
             $script:strOrphanText | Should -Not -Match 'Remove-Item -LiteralPath \$listCreated'
         }
         It 'removes the folders that the run created when the folder is not safe, and the result is NotRun' {
