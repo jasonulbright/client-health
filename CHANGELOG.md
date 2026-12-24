@@ -4,6 +4,10 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.24.0008] - 2026-12-24
+
+## 25 security and hardening fixes in repairs, exports and the orphan cleanup
+
 ### Changed
 
 - Copy the repair source to an administrator-only folder, check its signature there, and install from the copy.
