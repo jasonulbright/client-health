@@ -12,6 +12,8 @@ All notable changes to Client Health are documented in this file.
 - Move orphaned installer files to a folder below the Windows folder by default.
 - Check that ccmsetup.exe has a valid Microsoft signature before it runs, and change nothing when it has none.
 - Test the alternate credential on one computer before the scan sends it to all, to avoid a lockout.
+- Keep number text such as -5 in a CSV cell without a quote.
+- Replace the CSV report file in one step, so an interrupted export keeps the old file.
 - Do not send a credential again to a computer that refused it.
 - Stop a repair command that does not end in its time limit.
 - Add the setting LongCommandMinutes to the Component Store repair, for DISM and sfc.

@@ -525,26 +525,37 @@ Describe 'Update source check' {
 }
 
 Describe 'Text of a CSV cell' {
-    It 'puts a quote before text that a spreadsheet runs as a formula' {
-        InModuleScope ClientHealth {
-            foreach ($strText in '=1+1', '+SUM(A1)', '-2', '@cmd', "`t=1") {
-                ConvertTo-ClientHealthCsvText -Value $strText | Should -Be ("'" + $strText) -Because $strText
-            }
-        }
+    It 'puts a quote before text that a spreadsheet runs as a formula and keeps number text' {
+        $strPath = Join-Path -Path $TestDrive -ChildPath 'csv-cells.csv'
+        $arrRow = @(
+            [pscustomobject]@{ A = '=cmd'; B = '@SUM(A1)'; C = '+1+1'; D = '-5'; E = 'Healthy'; F = 5; G = '-cmd' }
+            [pscustomobject]@{ A = "`t=1"; B = $null; C = '+SUM(A1)'; D = '-2.5'; E = 'x=y'; F = 6; G = '' }
+        )
+        Export-SuiteCsv -InputObject $arrRow -Path $strPath
+        $arrBack = @(Import-Csv -LiteralPath $strPath)
+        $arrBack[0].A | Should -Be "'=cmd"
+        $arrBack[0].B | Should -Be "'@SUM(A1)"
+        $arrBack[0].C | Should -Be "'+1+1"
+        $arrBack[0].D | Should -Be '-5'
+        $arrBack[0].E | Should -Be 'Healthy'
+        $arrBack[0].F | Should -Be '5'
+        $arrBack[0].G | Should -Be "'-cmd"
+        $arrBack[1].A | Should -Be "'`t=1"
+        $arrBack[1].C | Should -Be "'+SUM(A1)"
+        $arrBack[1].D | Should -Be '-2.5'
     }
-    It 'keeps other values as they are' {
-        InModuleScope ClientHealth {
-            ConvertTo-ClientHealthCsvText -Value 'Healthy' | Should -Be 'Healthy'
-            ConvertTo-ClientHealthCsvText -Value 5 | Should -Be 5
-            ConvertTo-ClientHealthCsvText -Value $null | Should -BeNullOrEmpty
-        }
-    }
-    It 'protects the file that the report writes' {
+    It 'protects the file that the report writes, writes a byte order mark and replaces an existing file' {
+        $strFile = Join-Path -Path $TestDrive -ChildPath 'csv-report.csv'
+        Set-Content -LiteralPath $strFile -Value 'old content' -Encoding ASCII
         $objRow = New-ClientHealthResult -ComputerName (Get-TestName 'PC1') -CheckId 'Alpha' -CheckName 'Alpha' -Status 'Issue' -ExitCode 1 -Finding '=HYPERLINK("http://x","y")'
-        $null = Export-ClientHealthReport -Result @($objRow) -Path (Join-Path -Path $TestDrive -ChildPath 'csv-report.csv') -Format 'Csv'
-        $strText = Get-Content -LiteralPath (Join-Path -Path $TestDrive -ChildPath 'csv-report.csv') -Raw
+        $null = Export-ClientHealthReport -Result @($objRow) -Path $strFile -Format 'Csv'
+        $strText = Get-Content -LiteralPath $strFile -Raw
         $strText | Should -Match "'=HYPERLINK"
         $strText | Should -Not -Match ',"=HYPERLINK'
+        $strText | Should -Not -Match 'old content'
+        $arrByte = [System.IO.File]::ReadAllBytes($strFile)
+        ('{0:X2}{1:X2}{2:X2}' -f $arrByte[0], $arrByte[1], $arrByte[2]) | Should -Be 'EFBBBF'
+        @(Get-ChildItem -LiteralPath $TestDrive -Filter 'csv-report.csv.*.tmp').Count | Should -Be 0
     }
 }
 
@@ -563,20 +574,13 @@ Describe 'Matrix of many computers' {
 }
 
 Describe 'Command line of the STA start' {
-    BeforeAll {
-        $strPath = Join-Path -Path $script:strRoot -ChildPath 'start-clienthealth.ps1'
-        . ([scriptblock]::Create((Get-FunctionText -Path $strPath -Name 'ConvertTo-ChArgumentText')))
-    }
-    It 'leaves a plain value as it is, and quotes a value with a space, a quote or no text' {
-        ConvertTo-ChArgumentText -Value 'abc' | Should -Be 'abc'
-        ConvertTo-ChArgumentText -Value 'a b' | Should -Be '"a b"'
-        ConvertTo-ChArgumentText -Value '' | Should -Be '""'
-        ConvertTo-ChArgumentText -Value 'a"b' | Should -Be '"a\"b"'
-        ConvertTo-ChArgumentText -Value 'C:\dir with space\' | Should -Be '"C:\dir with space\\"'
+    It 'quotes every value, passes a switch that is set by name and joins a list' {
+        $strLine = Get-SuiteStaRelaunchArgument -ScriptPath 'C:\Tools\Client Health\start-clienthealth.ps1' -BoundParameter ([ordered]@{ ComputerName = @('PC 1', 'PC2'); Server = 'dc01'; Quiet = [switch]$true; Skipped = [switch]$false })
+        $strLine | Should -Be '-NoProfile -STA -ExecutionPolicy Bypass -File "C:\Tools\Client Health\start-clienthealth.ps1" -ComputerName "PC 1,PC2" -Server "dc01" -Quiet'
     }
     It 'gives the new process the same values' {
-        $arrValue = @('plain', 'with space', 'a"b', 'C:\dir with space\', 'two  spaces', 'x\"y')
-        $strLine = (@($arrValue | ForEach-Object { ConvertTo-ChArgumentText -Value $_ }) -join ' ')
+        $arrValue = @('plain', 'with space', 'a"b', 'C:\dir with space\', 'two  spaces', 'x\"y', '')
+        $strLine = (@($arrValue | ForEach-Object { ConvertTo-SuiteNativeArgument -Value $_ }) -join ' ')
         $strExe = Join-Path -Path $env:windir -ChildPath 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $strScript = Join-Path -Path $TestDrive -ChildPath 'show-args.ps1'
         Set-Content -LiteralPath $strScript -Value 'foreach ($strArg in $args) { ''<'' + $strArg + ''>'' }' -Encoding ASCII

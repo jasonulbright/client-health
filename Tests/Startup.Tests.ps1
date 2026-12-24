@@ -1,6 +1,7 @@
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.1.0' }
 # Start-up of start-clienthealth.ps1. The script cannot run in a test (it opens the window), so the tests read its syntax tree.
 # Client Health reads no site: it needs no Configuration Manager console, so the start has no console check.
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'The guard text that the tests run reads these variables by name.')]
 param ()
 
 BeforeAll {
@@ -35,8 +36,15 @@ Describe 'Start script start-up order' {
     It 'passes every parameter of the script to the relaunched script' {
         $block = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match 'GetApartmentState' }, $true)
         $block | Should -Not -BeNullOrEmpty
-        $block.Extent.Text | Should -Match 'PSBoundParameters\.GetEnumerator\(\)'
-        $block.Extent.Text | Should -Match "'-STA', '-File', \`$PSCommandPath"
+        $block.Extent.Text | Should -Match 'Get-SuiteStaRelaunchArgument\s+-ScriptPath\s+\$PSCommandPath\s+-BoundParameter\s+\$PSBoundParameters'
+        $block.Extent.Text | Should -Match 'Start-Process\s+-FilePath\s+\$psExe\s+-ArgumentList\s+\$strArgument'
+    }
+
+    It 'imports SuiteCommon from the Lib folder before it builds the command line' {
+        $block = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match 'GetApartmentState' }, $true)
+        $text = $block.Extent.Text
+        $text.IndexOf('Lib\SuiteCommon\SuiteCommon.psd1') | Should -BeGreaterThan -1
+        $text.IndexOf('Lib\SuiteCommon\SuiteCommon.psd1') | Should -BeLessThan ([regex]::Match($text, '\$strArgument\s*=\s*Get-SuiteStaRelaunchArgument').Index)
     }
 
     It 'takes the parameters that Invoke-ClientHealth.ps1 -Gui passes' {
@@ -87,5 +95,92 @@ Describe 'Commands of the start script' {
         $out = @(& $hostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $code)
         $out | Should -Contain 'DONE'
         @($out | Where-Object { $_ -like 'MISSING *' }) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'STA guard run with a stand-in for Start-Process' {
+    BeforeAll {
+        Import-Module (Join-Path $script:AppRoot 'Lib\SuiteCommon\SuiteCommon.psd1') -Global -DisableNameChecking -ErrorAction SilentlyContinue
+        if (-not ('StaGuardTest.Shell32' -as [type])) {
+            Add-Type -Namespace StaGuardTest -Name Shell32 -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll", SetLastError = true)]
+public static extern System.IntPtr CommandLineToArgvW([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string lpCmdLine, out int pNumArgs);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern System.IntPtr LocalFree(System.IntPtr hMem);
+'@
+        }
+
+        function Split-CommandLine {
+            param([string]$CommandLine)
+            $count = 0
+            $ptr = [StaGuardTest.Shell32]::CommandLineToArgvW($CommandLine, [ref]$count)
+            try {
+                $result = @()
+                for ($i = 0; $i -lt $count; $i++) {
+                    $result += [Runtime.InteropServices.Marshal]::PtrToStringUni([Runtime.InteropServices.Marshal]::ReadIntPtr($ptr, $i * [IntPtr]::Size))
+                }
+                return , $result
+            }
+            finally { [void][StaGuardTest.Shell32]::LocalFree($ptr) }
+        }
+
+        $guard = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match 'GetApartmentState' }, $true)
+        # The guard body without its exit statement, written for a script block that the test runs.
+        $statements = @($guard.Clauses[0].Item2.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.ExitStatementAst] })
+        $script:GuardBody = ($statements | ForEach-Object { $_.Extent.Text }) -join "`r`n"
+        $script:TrickyPath = "C:\Jason's Tools\Q 1\start-clienthealth.ps1"
+        $script:Bound = [ordered]@{
+            ComputerName     = @('PC 1', 'PC"2', 'C:\Dir With Space\')
+            ComputerListPath = 'C:\List Files\x y.txt'
+            ADGroup          = "CN=O'Brien,OU=A B"
+            SearchBase       = 'OU=Lab Computers,DC=contoso,DC=com'
+            Server           = 'dc 1.contoso.com'
+        }
+        $script:Expected = @{
+            ComputerName     = 'PC 1,PC"2,C:\Dir With Space\'
+            ComputerListPath = 'C:\List Files\x y.txt'
+            ADGroup          = "CN=O'Brien,OU=A B"
+            SearchBase       = 'OU=Lab Computers,DC=contoso,DC=com'
+            Server           = 'dc 1.contoso.com'
+        }
+    }
+
+    It 'passes the script path and every value as one argument each' {
+        $script:captured = $null
+        Mock Start-Process { $script:captured = $ArgumentList }
+        Mock Stop-Transcript {}
+        $PSCommandPathTest = $script:TrickyPath
+        $PSBoundParametersTest = $script:Bound
+        $body = $script:GuardBody.Replace('$PSCommandPath', '$PSCommandPathTest').Replace('$PSBoundParameters', '$PSBoundParametersTest')
+        & ([scriptblock]::Create($body))
+        $script:captured | Should -BeOfType ([string])
+        $argv = Split-CommandLine -CommandLine ('powershell.exe ' + $script:captured)
+        $argv | Should -Contain '-STA'
+        $argv[([array]::IndexOf($argv, '-File') + 1)] | Should -Be $script:TrickyPath
+        foreach ($name in $script:Expected.Keys) {
+            $argv[([array]::IndexOf($argv, ('-' + $name)) + 1)] | Should -Be $script:Expected[$name]
+        }
+        $argv.Count | Should -Be (7 + 2 * $script:Expected.Count)
+    }
+
+    It 'imports SuiteCommon in a new process that has not loaded it' {
+        $out = Join-Path $TestDrive 'captured.txt'
+        $child = Join-Path $TestDrive 'guard-child.ps1'
+        $body = $script:GuardBody.Replace('$PSCommandPath', '$PSCommandPathTest').Replace('$PSBoundParameters', '$PSBoundParametersTest').Replace('$PSScriptRoot', '$AppRootTest')
+        $lines = @(
+            ('$AppRootTest = ''{0}''' -f $script:AppRoot.Replace("'", "''"))
+            ('$PSCommandPathTest = "{0}"' -f $script:TrickyPath.Replace('`', '``').Replace('"', '`"').Replace('$', '`$'))
+            '$PSBoundParametersTest = [ordered]@{ ComputerName = @(''PC 1'', ''PC"2'') ; Server = ''dc 1.contoso.com'' }'
+            ('function Start-Process { param($FilePath, $ArgumentList) [System.IO.File]::WriteAllText(''OUT'', $ArgumentList) }; function Stop-Transcript { }').Replace('OUT', $out.Replace("'", "''"))
+            $body
+        )
+        [System.IO.File]::WriteAllText($child, ($lines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+        $hostPath = (Get-Process -Id $PID).Path
+        $null = & $hostPath -NoProfile -ExecutionPolicy Bypass -File $child 2>&1
+        Test-Path -LiteralPath $out | Should -BeTrue
+        $argv = Split-CommandLine -CommandLine ('powershell.exe ' + [System.IO.File]::ReadAllText($out))
+        $argv[([array]::IndexOf($argv, '-File') + 1)] | Should -Be $script:TrickyPath
+        $argv[([array]::IndexOf($argv, '-ComputerName') + 1)] | Should -Be 'PC 1,PC"2'
+        $argv[([array]::IndexOf($argv, '-Server') + 1)] | Should -Be 'dc 1.contoso.com'
     }
 }

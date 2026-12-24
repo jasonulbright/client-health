@@ -1272,27 +1272,6 @@ function Test-ClientHealthCredential {
 
 #endregion
 
-function ConvertTo-ClientHealthCsvText {
-    # A text that starts with = + - @ or a control character runs as a formula when Excel opens the CSV file. A single quote
-    # in front of it makes it text. The text comes from the computers that the tool checks, so it is not trusted.
-    param([AllowNull()][object]$Value)
-    if ($Value -isnot [string]) { return $Value }
-    if ($Value -match '^[=+\-@\t\r]') { return ("'" + $Value) }
-    return $Value
-}
-
-function ConvertTo-ClientHealthCsvRow {
-    # A copy of a row with the formula text of each string value made safe.
-    param([Parameter(ValueFromPipeline = $true)][object]$Row)
-    process {
-        $hashOut = [ordered]@{}
-        foreach ($objProperty in $Row.PSObject.Properties) {
-            $hashOut[$objProperty.Name] = ConvertTo-ClientHealthCsvText -Value $objProperty.Value
-        }
-        [pscustomobject]$hashOut
-    }
-}
-
 function Get-ClientHealthSiteValue {
     <#
     .SYNOPSIS
@@ -2411,10 +2390,10 @@ function Export-ClientHealthReport {
         $strFile = ('{0}.{1}' -f $strBase, $strFormat.ToLowerInvariant())
         switch ($strFormat) {
             'Csv' {
-                @($arrFlat | ConvertTo-ClientHealthCsvRow) | Export-Csv -LiteralPath $strFile -NoTypeInformation -Encoding UTF8
+                Export-SuiteCsv -InputObject $arrFlat -Path $strFile
                 if ($arrMatrix.Count -gt 0) {
                     $strMatrixFile = ('{0}-matrix.csv' -f $strBase)
-                    @($arrMatrix | ConvertTo-ClientHealthCsvRow) | Export-Csv -LiteralPath $strMatrixFile -NoTypeInformation -Encoding UTF8
+                    Export-SuiteCsv -InputObject $arrMatrix -Path $strMatrixFile
                     $strMatrixFile
                 }
             }
