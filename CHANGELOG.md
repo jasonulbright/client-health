@@ -26,6 +26,11 @@ All notable changes to Client Health are documented in this file.
 - Stop copying the install source to more computers when you cancel.
 - Look up each computer once, not once per row, in the matrix and in the repair list.
 
+### Fixed
+
+- Keep a lone minus or plus sign in a CSV cell without a quote.
+- Show only the write error when a CSV export path has an illegal character.
+
 ## [2026.12.23.0007] - 2026-12-23
 
 ## 8 defects fixed in the scan window and the dry run
