@@ -184,8 +184,19 @@ $txtStatus    = $window.FindName('txtStatus')
 
 $null = $txtAppTitle
 
+# The site data folder is chosen once, at start. A site code that is saved later shows in the footer while the log says
+# that no site is chosen. This line tells the user when the folder of that site takes effect.
+$script:NotedSiteCode = [string]$global:Prefs.SiteCode
+function Add-SiteRestartNote {
+    $code = ([string]$global:Prefs.SiteCode).Trim()
+    if ($script:Site.Active -or -not $code -or $code -eq $script:NotedSiteCode) { return }
+    $script:NotedSiteCode = $code
+    Add-LogLine ('Site {0} is saved. This session has no site data folder. Restart the tool to use the folder of site {0}.' -f $code)
+}
+
 # Shows the saved site code and site server at the right end of the footer. The footer is read-only text.
 function Update-FooterSite {
+    Add-SiteRestartNote
     try { Update-SuiteFooter -Window $window -SiteCode ([string]$global:Prefs.SiteCode) -SiteServer ([string]$global:Prefs.SMSProvider) }
     catch { Write-ErrorLog ('The footer was not updated: {0}' -f $_.Exception.Message) }
 }
