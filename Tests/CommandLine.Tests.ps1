@@ -79,7 +79,8 @@ function Get-ClientHealthExitCode { 0 }
 '@
         Set-Content -LiteralPath (Join-Path -Path $strModule -ChildPath 'ClientHealth.psm1') -Encoding ASCII -Value $strStub
         $ErrorActionPreference = 'Continue'
-        $arrOut = @(& $script:HostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path -Path $strApp -ChildPath 'Invoke-ClientHealth.ps1') -ComputerName PC01 -SmsProvider sms01 -SiteCode ABC -Repair -NoReport 2>&1)
+        $strTarget = 'PC01'
+        $arrOut = @(& $script:HostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path -Path $strApp -ChildPath 'Invoke-ClientHealth.ps1') -ComputerName $strTarget -SmsProvider sms01 -SiteCode ABC -Repair -NoReport 2>&1)
         $LASTEXITCODE | Should -Be 0 -Because ($arrOut | Out-String)
         Test-Path -LiteralPath $strRecord | Should -BeTrue -Because ($arrOut | Out-String)
         $objSite = Get-Content -LiteralPath $strRecord -Raw | ConvertFrom-Json
