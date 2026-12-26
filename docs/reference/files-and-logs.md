@@ -7,8 +7,8 @@ This page lists every folder and file that the tool writes.
 | Path | Content |
 |---|---|
 | `ClientHealth.prefs.json` | The settings: DarkMode, SiteCode, SMSProvider, InstallSource, ClientVersion, WantedSiteCode, ThrottleLimit and Server. |
-| `ClientHealth.windowstate.json` | The active view and the size and position of the window. |
-| `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open Log File** opens it. |
+| `ClientHealth.windowstate.json` | The size and position of the window. |
+| `Logs\ClientHealth-<yyyyMMdd-HHmmss>.log` | The log of one session. The button **Open Log File** in the **Log Output** drawer opens it. |
 | `Logs\ClientHealth-startup-<yyyyMMdd-HHmmss>.txt` | The transcript of the start of the tool. |
 | `Logs\ClientHealth-crash-<yyyyMMdd-HHmmss>.txt` | The error of an unhandled exception. It is written only when one occurs. |
 
@@ -54,7 +54,9 @@ A report has the name `ClientHealth-<yyyyMMdd-HHmmss>` and the extensions `.csv`
 |---|---|
 | `%windir%\ClientHealthSetup-<random>`, removed when client setup ends | The copy of the client install source. |
 | `%windir%\ccmsetup\Logs\ccmsetup.log` | Client setup, during a client repair. |
-| `C:\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer Files. |
+| `%windir%\Logs\WindowsRepair\InstallerOrphans` | The repair of Orphaned Windows Installer Files. Only administrators and SYSTEM can write it. |
+| `%windir%\Logs\WindowsRepair\MsiRepair-<random>`, removed when the repair ends. It stays when `msiexec` does not end in time. | The copy of the source of Missing Windows Installer Files. |
+| `%windir%\ClientHealthSource-<random>`, removed after the run | The copy of the Component Store repair source. |
 | A JSON backup next to the log of the script | The repair of Unquoted Program Paths. |
 | A backup of `Registry.pol` | The repair of Group Policy Registry.pol. |
 | A backup of the WMI repository | The repair of the WMI Repository. |

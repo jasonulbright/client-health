@@ -18,7 +18,7 @@ None.
 
 ### Set the site code and the SMS Provider
 
-1. Select **Options** in the sidebar.
+1. Select **Options** at the bottom of the left panel.
 2. On the **Connection** page, enter the SMS Provider as a computer name or a fully qualified domain name, for example `cm01.contoso.com`.
 3. Enter the site code, three letters or digits, for example `ABC`.
 4. Optional: enter **Client Install Source** and **Client Version**. Leave them empty to use the values of the site. Enter **Wanted Client Site** only when the clients must be on that site.
@@ -52,7 +52,7 @@ Select **About** in the list of pages.
 
 When you choose a site in the AppPackager Suite Launcher, the site code is read only. Change the site in the launcher, then restart the tool.
 
-The tool connects to the computers with the Windows account that runs it, or with the alternate credential. It stores no password. With an SMS Provider and a site code, it reads the management point, the install source and the client version from the site. The account needs local administrator rights on each computer that it checks. Only a repair makes changes.
+The tool connects to the computers with the Windows account that runs it, or with the alternate credential of the left panel. It stores no password. With an SMS Provider and a site code, it reads the management point, the install source and the client version from the site. The account needs local administrator rights on each computer that it checks. Only a repair makes changes.
 
 ## Limits
 

@@ -18,11 +18,11 @@ A scan. Before the first scan, the button is off.
 
 ### Export a scan
 
-1. Select **Scan** and wait for the end.
+1. Select **Scan (No Change)** and wait for the end.
 2. Select **Export Report**.
 3. In the **Save As** dialog, keep the name `ClientHealth-<yyyyMMdd-HHmmss>` or enter another. The dialog opens in the `Documents\ClientHealth` folder.
 4. Choose the type. **HTML and CSV Report** writes all three files. **CSV Only** writes the two CSV files.
-5. Select **Save**. The log and the status bar show the paths.
+5. Select **Save**. The log drawer and the status line show the paths.
 
 ![The Save As dialog of Export Report](../images/export-save-dialog.png)
 
@@ -39,6 +39,8 @@ Select **Cancel** in the dialog to stop. The tool writes nothing.
 | `<name>.html` | One page with the matrix and the findings. |
 
 Under SYSTEM, the command line writes to `%windir%\Logs\WindowsRepair\ClientHealth`. See [Command line](command-line.md).
+
+A new export replaces a CSV file in one step, so that a stopped export keeps the old file. CSV text that starts with `=`, `+`, `-` or `@` gets a quote before it, so that a spreadsheet does not read it as a formula. Numbers stay numbers.
 
 ## Limits
 

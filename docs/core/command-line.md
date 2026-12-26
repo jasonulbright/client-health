@@ -46,7 +46,7 @@ You can name the computers in a list file, a group or an OU. You can give more t
 .\Invoke-ClientHealth.ps1 -ComputerName PC01 -Repair -RepairCheck CcmCache
 ```
 
-`-WhatIf` is the dry run. Without `-WhatIf`, the script asks for a confirmation for each check. `-Confirm:$false` skips the question. `-Grid` shows the rows in Out-GridView so that you select the rows to repair.
+`-WhatIf` is the dry run. Without `-WhatIf`, the script asks for a confirmation for each check. `-Confirm:$false` skips the question. A run with no console, for example under SYSTEM, asks no question. `-Grid` shows the rows in Out-GridView so that you select the rows to repair.
 
 ### Check this computer under SYSTEM
 
@@ -98,6 +98,8 @@ With no target, the script checks the computer that runs it, with no WinRM. The 
 | 3010 | Restart required |
 
 With more than one row, the exit code is the most severe code, in this order: 2, 4, 3, 1, 3010, 0. An on-demand row has the exit code 0. The script returns 3 and writes a warning when a target source returns no computer, or when no check is selected.
+
+With `-Credential` and more than one computer, the script tests the credential on one computer first and stops at a refused logon. See [Targets](targets.md).
 
 ## Limits
 

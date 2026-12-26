@@ -2,7 +2,7 @@
 
 This page lists the 27 checks. For each check it says what the check looks for, when it reports a problem, what the repair does, and the settings with their defaults.
 
-The id is the name that you give to `-Check`, `-RepairCheck` and `-CheckParameter` on the command line. The column title is the heading in the matrix. A setting changes through `-CheckParameter` on the command line, or when you edit the check file. The expected values of the client checks also come from Options or from the site. See [Settings](settings.md).
+The id is the name that you give to `-Check`, `-RepairCheck` and `-CheckParameter` on the command line. The column title is the heading in the matrix. A setting changes through `-CheckParameter` on the command line, or when you edit the check file. The window sets only the repair source of the Component Store. The expected values of the client checks also come from Options or from the site. See [Settings](settings.md).
 
 ## Check files
 
@@ -63,6 +63,8 @@ A reinstall or an upgrade keeps the documented parameters and properties of the 
 The repairs of Client, Site Assignment, Client Version, Client Database and Client Identity can stop `CcmExec`. They change nothing while a task sequence or a software installation runs on the computer. The result is then Repair failed.
 
 Each repair of the checks Client, Site Assignment, Client Version, Client Database, Client Identity, Stuck BITS Jobs, Windows Update Source and Missing Windows Installer Files first runs the scan of that check again. It repairs only when the scan finds a fault that has a repair.
+
+Before `ccmsetup.exe` runs, the repair checks that the file has a valid Microsoft signature. Without it, nothing changes.
 
 For an installation, the tool copies the install source from this computer to a new folder `%windir%\ClientHealthSetup-<random>` on the computer, then removes the copy. Only administrators and SYSTEM can write there. When the copy fails, the computer gets no repair. With a management point, only `ccmsetup.exe` is copied and the computer downloads the other files from the management point.
 
@@ -150,9 +152,10 @@ For an installation, the tool copies the install source from this computer to a 
 ## Client Identity
 
 - Id: `ClientIdentity`.
-- Looks for: the client ID, `SMSCFG.ini` and the certificates of the SMS store. With an SMS Provider and a site code, also the records of the site.
-- Reports a problem when: the computer has no client ID, SMS certificates or `SMSCFG.ini`, or the site has the client ID for another computer, more than one record, or an obsolete record.
-- Has a repair only when the client has no client ID or SMS certificates, or when another computer answers with the same client ID. Records of the site are not proof, so they are reported without a repair. When the client does not answer, the result is Error.
+- Looks for: the client ID, `SMSCFG.ini` and the certificates of the SMS store. It compares the client IDs of the computers of one scan. With an SMS Provider and a site code, it also reads the records of the site.
+- Reports a problem when: the computer has no client ID, SMS certificates or `SMSCFG.ini`, another computer of the scan has the same client ID, or the site has the client ID for another computer, more than one record, or an obsolete record.
+- When two computers of one scan have the same client ID, both report it. The site has one record for that ID, with the name of one of the two. That computer gets no repair, because only one of the two must get a new identity.
+- Has a repair only when the client has no client ID or SMS certificates, or when the site names another computer for the client ID and that computer answers with the same ID. Records of the site are not proof, so they are reported without a repair. When the client does not answer, the result is Error.
 - Repair: stops `CcmExec`, deletes `SMSCFG.ini` and the certificates of the SMS store, and starts `CcmExec`. The client gets a new identity. The site can keep the old record.
 - Settings: `SmsProvider`, `SiteCode`.
 
@@ -202,8 +205,8 @@ For an installation, the tool copies the install source from this computer to a 
 - Id: `ComponentStore`.
 - Looks for: corruption in the Windows component store, with `DISM /CheckHealth`. The check runs in `-WhatIf` mode.
 - Reports a problem when: the store is flagged as corrupt or repairable.
-- Repair: `DISM /RestoreHealth`, then `sfc /scannow`. Give a repair source with `-CheckParameter`. A restart can be needed (exit code 3010). See [External references](../external-references.md).
-- Settings: the source, through `-CheckParameter`.
+- Repair: `DISM /RestoreHealth`, then `sfc /scannow`. Give a repair source in the window (see [Checks](../core/checks.md)) or with `-CheckParameter`. A restart can be needed (exit code 3010). See [External references](../external-references.md).
+- Settings: `Source` (empty: Windows Update) and `LongCommandMinutes` (default 120), the most minutes that DISM and sfc can run on a target.
 
 ## Stuck BITS Jobs
 
@@ -216,12 +219,13 @@ For an installation, the tool copies the install source from this computer to a 
 ## Windows Update Source
 
 - Id: `UpdateSource`.
-- Looks for: the policy values `WUServer`, `WUStatusServer`, `UseWUServer` and the scan source values.
+- Looks for: the policy values `WUServer`, `WUStatusServer`, `UseWUServer` and the scan source values. It first asks which authority holds the Windows Update policies.
 - Reports a problem when: the values differ from the software update point of the client, or the scan source policy is not complete.
 - Not run when: the client does not manage software updates and `UpdateServer` is empty.
 - Repair: sets the values, restarts Windows Update, starts a scan and refreshes Group Policy. When a Group Policy sets the wrong values again, the result is Repair failed. Change that Group Policy.
-- Settings: `UpdateServer`.
-- Not checked when co-management gives the Windows Update policies to Intune, or an MDM authority sets Windows Update policy.
+- Settings: `UpdateServer`, `AllowedUpdateHost` (host name patterns, default none) and `RequireHttps` (default false).
+- Not run when co-management gives the Windows Update policies to Intune, or an MDM authority sets Windows Update policy. For co-management, the check reads the capabilities in effect from the registry value `CoManagementFlags` in `HKLM\SOFTWARE\Microsoft\CCM`. Bit 16 set means that Intune holds the Windows Update policies. It reads the 64-bit registry, also from a 32-bit PowerShell.
+- Not run when the wanted source is not an `http` or `https` address, has a user name, a query or a fragment, or does not agree with `AllowedUpdateHost` or `RequireHttps`.
 - With no wanted server, a finding has no repair.
 
 ## Visual C++ Runtimes
@@ -254,7 +258,7 @@ For an installation, the tool copies the install source from this computer to a 
 - Id: `OrphanedInstaller`. Script: `Find-OrphanedInstallerFiles.ps1`.
 - Looks for: `.msi` and `.msp` files in `%windir%\Installer` that no installed product or MSP package uses. Windows Installer needs the files that are in use for repair, update and uninstall.
 - Reports a problem when: it finds orphans. The finding gives the count and the size.
-- Repair: moves the orphans to `C:\WindowsRepair\InstallerOrphans` with a CSV manifest. It deletes nothing. It does not move files while an installation runs.
+- Repair: moves the orphans to `%windir%\Logs\WindowsRepair\InstallerOrphans` with a CSV manifest. Only administrators and SYSTEM can write the folder. The repair refuses a folder that is a link. It deletes nothing. It does not move files while an installation runs.
 - Settings: `MinimumAgeDays` (default 7, in the script). A file that changed in the last days is not an orphan.
 
 ## Missing Windows Installer Files
@@ -262,8 +266,8 @@ For an installation, the tool copies the install source from this computer to a 
 - Id: `MissingInstallerFiles`.
 - Looks for: products and .msp packages whose cached file in `%windir%\Installer` is missing.
 - Reports a problem when: a cached package is missing.
-- Repair: finds an `.msi` with the same product code and version in the recorded install source, the client cache or `PackageSource`, and reinstalls the product with `REINSTALL=ALL REINSTALLMODE=vomus`. A missing .msp file is not repaired.
-- Settings: `PackageSource`, folders on the computer (default none).
+- Repair: finds an `.msi` with the same product code and version in the recorded install source, the client cache or `PackageSource`. It uses a folder only when administrators, SYSTEM or TrustedInstaller own it, no other account can write it, and it is not a link. It copies the files to a folder that only administrators can write, checks the signature of the copy, and reinstalls the product from the copy with `REINSTALL=ALL REINSTALLMODE=vomus`. A missing .msp file is not repaired.
+- Settings: `PackageSource`, folders on the computer (default none), `MaxCopyMegabytes` (default 2048) and `AllowUnsignedMsi` (default false).
 - The repair waits for each installation for `MsiTimeoutMinutes` (default 30). After a timeout it stops and reports. It does not end `msiexec`.
 
 ## Stale and Orphaned User Profiles
@@ -272,7 +276,7 @@ For an installation, the tool copies the install source from this computer to a 
 - Looks for: user profiles with no use for `Days` days, and profile folders that no account owns.
 - Reports a problem when: it finds such profiles. The check uses `Days` = 90.
 - Repair: removes the profiles and the orphans (`Remove` = true, `Days` = 90). This deletes user data. A dry run does not remove them. Run a dry run first.
-- Settings: `Days` (default 90). Change it with `-CheckParameter`.
+- Settings: `Days` (default 90) and `TimeoutMinutes` (default 60), the most minutes for one remote computer. Change them with `-CheckParameter`.
 
 ## Windows Update Components Reset
 

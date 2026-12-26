@@ -9,6 +9,7 @@ This page lists the rights that each part of the tool needs.
 | Scan of other computers | WinRM access, and an account that is a local administrator on each computer. |
 | Scan of this computer | None beyond the rights of the checks. Most checks need local administrator rights. |
 | Repair | The same as a scan. |
+| Component Store source copied from this computer | Access to the `ADMIN$` share of each target. A dry run needs local administrator rights on this computer to read an image; without them it gives a warning. |
 | Group and OU targets | A domain account that can search Active Directory. |
 | Reports and logs | Write access to the folders in [Files and logs](files-and-logs.md). |
 
@@ -16,11 +17,11 @@ The tool needs no ConfigMgr console. Without a site, it needs no ConfigMgr role.
 
 ## Local administrator rights
 
-The tool opens a WinRM session to each computer. An account that is not a local administrator on the computer gets one row with the result Issue for the `Connection` check. The row says: "The account is not an administrator on this computer. Most checks return NotRun."
+The tool opens a WinRM session to each computer. On a computer where the account is not a local administrator, the matrix shows Fail in the **Connection** column. The row says: "The account is not an administrator on this computer. Most checks return NotRun."
 
 ## Alternate credential
 
-Tick **Alternate Credential** and select **Set Credential** to use another account. The tool keeps the credential in memory only and writes no password to a file. On the command line, use `-Credential` or `-PromptCredential`.
+Tick **Use an Alternate Credential** and select **Set** to use another account. The tool keeps the credential in memory only and writes no password to a file. On the command line, use `-Credential` or `-PromptCredential`.
 
 ## Run under SYSTEM
 

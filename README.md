@@ -5,21 +5,22 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4)](#requirements)
 [![License](https://img.shields.io/github/license/jasonulbright/client-health)](LICENSE)
 
-Check the health of the ConfigMgr client on one computer or on many computers. The tool has 27 checks. A scan runs 26 of them by default; Windows Update Components Reset is on demand. It works over WinRM and shows one row for each computer and one column for each check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable Actions** is on, and each one goes to an action log.
+Check the health of the ConfigMgr client on one computer or on many computers. The tool has 27 checks. A scan runs 26 of them by default; Windows Update Components Reset is on demand. It reaches other computers over WinRM and shows one row for each computer and one column for each ticked check. Fix a finding with a repair, after a confirmation and a dry run. Export the result as CSV or HTML. The scan only reads. A repair runs only when **Enable Actions** is on. Each repair and each dry run goes to an action log.
 
 ![Client Health after a scan of two computers](docs/images/computers-matrix.png)
 
 ## User guide
 
-The user guide is in [docs/index.md](docs/index.md). It has one page for each part of the window, a page for each check, the command line, reference pages and troubleshooting. Every image in it is a capture of the running window.
+The user guide is in [docs/index.md](docs/index.md). It has a page for each part of the window, a page for each check, the command line, reference pages and troubleshooting. Every image in it is a capture of the running window.
 
 ## Features
 
-- One window, two views and a dialog: Computers (targets, scan, matrix, repair, export), Checks (the checks to run) and Options.
+- One window and an Options dialog. The left panel holds the targets, the credential and the checks. The right panel holds the actions, the filter, the matrix, the findings and the log drawer.
 - Has 27 checks, for example the ConfigMgr client and its version, identity and database, the client cache, the Microsoft Policy Platform, site assignment, pending restart, inventory age, the WMI repository, Group Policy Registry.pol, the component store, disk space and stale user profiles. See [docs/reference/checks.md](docs/reference/checks.md).
 - Takes the computers from a list of names, a list file, an Active Directory group or an OU. It can also check the computer that runs the tool.
 - Scans many computers at the same time (default 32, up to 256) and keeps going when one computer does not answer.
-- Shows the result as a matrix: Pass, Fail, Restart, Error, Offline, Not run and On demand. A tooltip and the detail box give the finding and the fix.
+- Shows the result as a matrix: Pass, Fail, Restart, Error, Offline, Not run and On demand. A tooltip on a cell gives the finding. The box under the matrix gives the findings and the fixes.
+- Takes a repair source for the Component Store check: an ISO, WIM or ESD file, or a folder.
 - Repairs a finding on one computer or many. Each repair asks for a confirmation that shows the computer count, offers a dry run, and writes to the action log with an action ID. The tool checks the computer again after the repair.
 - Exports the result as CSV (list and matrix) and as a self-contained HTML report.
 - Runs from the command line as `Invoke-ClientHealth.ps1`, also under SYSTEM from a ConfigMgr script or package. The exit code tells the result.
@@ -38,7 +39,7 @@ The window connects with the Windows account that runs it, or with an alternate 
 
 1. Download the release zip from the [Releases](https://github.com/jasonulbright/client-health/releases) page and extract it.
 2. Run `start-clienthealth.ps1` with Windows PowerShell.
-3. On the Computers view, choose **Computer Names**, enter the names, and select **Scan**.
+3. In **Targets**, choose **Computer Names or FQDNs**, enter the names, and select **Scan (No Change)**.
 
 See [docs/getting-started.md](docs/getting-started.md) for the steps with images.
 

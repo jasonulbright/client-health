@@ -16,9 +16,9 @@ This page lists the statuses of a check result, the text in the matrix, and the 
 | Error | Error | 2 | The check itself failed. |
 | Unreachable | Offline | 4 | WinRM did not answer. |
 
-## Result of a row
+## Exit code of a run
 
-The **Result** column shows the worst status of the row. The order, from the worst, is Error, Unreachable, Not run, Issue, Restart, Healthy. On the command line, the exit code is the most severe code of all rows, in this order: 2, 4, 3, 1, 3010, 0.
+On the command line, the exit code is the most severe code of all rows, in this order: 2, 4, 3, 1, 3010, 0. The window has no column for one result of a computer.
 
 ## Colors
 

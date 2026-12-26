@@ -4,6 +4,10 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Make the guide text agree with the current window, checks and repairs.
+
 ## [2026.12.26.0009] - 2026-12-26
 
 ## 6 fixes from lab proofs of the client upgrade, the duplicate client ID and the Intune update source
