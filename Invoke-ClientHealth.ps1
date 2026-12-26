@@ -270,7 +270,8 @@ begin {
     foreach ($strParameter in @('Check', 'RepairCheck', 'ComputerName')) {
         if ($PSBoundParameters.ContainsKey($strParameter)) {
             $arrSplit = [string[]]@($PSBoundParameters[$strParameter] | ForEach-Object -Process { $_ -split ',' } | ForEach-Object -Process { $_.Trim() } | Where-Object -FilterScript { $_ })
-            Set-Variable -Name $strParameter -Value $arrSplit
+            # -WhatIf is for the repairs. It must not stop the split of the lists.
+            Set-Variable -Name $strParameter -Value $arrSplit -WhatIf:$false
         }
     }
     # Windows PowerShell 5.1 runs no process block when the input of the host is redirected and empty, so the names that were given
@@ -455,8 +456,11 @@ end {
             $arrDoneName = @($arrRepair | Where-Object -FilterScript { -not $_.Local } | ForEach-Object -Process { $_.ComputerName } | Select-Object -Unique)
             $arrRecheck = @($arrAllCheck | Where-Object -FilterScript { $arrDoneCheckId -contains $_.Id })
             Write-Verbose -Message 'Check after repair.'
+            # The check after the repair needs the expected values of the site (for example the client version), as the scan has them.
+            $hashRecheck = @{} + $hashRun
+            $hashRecheck['Site'] = Get-ClientHealthSiteValue -Site $hashRun['Site'] -Credential $objCredential
             foreach ($objCheck in $arrRecheck) {
-                foreach ($objRow in @(Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrDoneName -Mode 'Check' @hashRun)) {
+                foreach ($objRow in @(Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName $arrDoneName -Mode 'Check' @hashRecheck)) {
                     $listAll.Add($objRow)
                 }
             }

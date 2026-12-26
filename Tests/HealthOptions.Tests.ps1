@@ -152,6 +152,38 @@ Describe 'Client busy' {
         Mock -CommandName Get-CimInstance -MockWith { if ($Namespace -ne 'root\ccm') { throw 'no' }; [pscustomobject]@{ ClientVersion = '1.0' } }
         Get-ChBusyReason | Should -BeLike '*did not say*'
     }
+    It 'asks the software distribution agent when no user is logged on and the list of programs fails' {
+        # Lab, DC01 with no logged on user: CCM_Program ends with "Generic failure", the other lists answer.
+        $script:arrRequest = @()
+        Mock -CommandName Get-CimInstance -MockWith {
+            if ($ClassName -eq 'CCM_Program') { throw 'Generic failure' }
+            if ($ClassName -eq 'CCM_ExecutionRequestEx') { return $script:arrRequest }
+            [pscustomobject]@{ EvaluationState = 1; ClientVersion = '1.0' }
+        }
+        Get-ChBusyReason | Should -Be ''
+        Should -Invoke -CommandName Get-CimInstance -Times 1 -Exactly -ParameterFilter { ($Namespace -eq 'root\ccm\SoftMgmtAgent') -and ($ClassName -eq 'CCM_ExecutionRequestEx') }
+        $script:arrRequest = @([pscustomobject]@{ State = 'WaitingContent'; RunningState = ''; ProcessID = 0 })
+        Get-ChBusyReason | Should -Be ''
+        $script:arrRequest = @([pscustomobject]@{ State = 'Running'; RunningState = 'Running'; ProcessID = 0 })
+        Get-ChBusyReason | Should -Be 'the client installs software'
+        $script:arrRequest = @([pscustomobject]@{ State = ''; RunningState = ''; ProcessID = 4321 })
+        Get-ChBusyReason | Should -Be 'the client installs software'
+    }
+    It 'does not repair when the list of programs and the software distribution agent both fail' {
+        Mock -CommandName Get-CimInstance -MockWith {
+            if (@('CCM_Program', 'CCM_ExecutionRequestEx') -contains $ClassName) { throw 'Generic failure' }
+            [pscustomobject]@{ EvaluationState = 1; ClientVersion = '1.0' }
+        }
+        Get-ChBusyReason | Should -BeLike '*did not say*'
+    }
+    It 'does not ask the software distribution agent when another list fails' {
+        Mock -CommandName Get-CimInstance -MockWith {
+            if ($ClassName -eq 'CCM_SoftwareUpdate') { throw 'Generic failure' }
+            [pscustomobject]@{ EvaluationState = 1; ClientVersion = '1.0' }
+        }
+        Get-ChBusyReason | Should -BeLike '*did not say*'
+        Should -Invoke -CommandName Get-CimInstance -Times 0 -ParameterFilter { $ClassName -eq 'CCM_ExecutionRequestEx' }
+    }
     It 'changes nothing and does not stop the service while busy' {
         Mock -CommandName Get-ChBusyReason -MockWith { 'a task sequence runs' }
         Mock -CommandName Get-ItemProperty
@@ -384,6 +416,43 @@ Describe 'Client identity' {
         $objResult.CanRepair | Should -BeTrue
         $objResult.Message | Should -BeLike '*computer PC02 has the same client ID now*'
     }
+    It 'reports both computers of one scan that answer with the same client ID, with one repair' {
+        # Lab, DC01 with the client ID of CLIENT01: the site has one record, with the name of one of the two computers.
+        # The computer with that name was Healthy in the same scan that found the other computer.
+        $arrPeer = @((New-Answer), [pscustomobject]@{ Status = 'Healthy'; Message = 'ok'; CanRepair = $false; ClientId = $script:strId; DeviceName = 'PC02' })
+        $sbProbe = { param($Name) [pscustomobject]@{ Name = $Name; ClientId = $script:strId } }
+        $objOwner = & $script:objDef.Compare $arrPeer[0] $script:hashSite { New-Record } $sbProbe $arrPeer
+        $objOwner.Status | Should -Be 'Issue'
+        $objOwner.Message | Should -BeLike '*computer PC02 has the same client ID now*'
+        $objOwner.CanRepair | Should -BeFalse
+        $objCopy = & $script:objDef.Compare $arrPeer[1] $script:hashSite { New-Record } $sbProbe $arrPeer
+        $objCopy.Status | Should -Be 'Issue'
+        $objCopy.CanRepair | Should -BeTrue
+        @([regex]::Matches($objCopy.Message, 'computer PC01 has the same client ID now')).Count | Should -Be 1
+    }
+    It 'reports computers of one scan with the same client ID without a site, with no repair' {
+        $arrPeer = @((New-Answer), [pscustomobject]@{ Status = 'Healthy'; Message = 'ok'; CanRepair = $false; ClientId = $script:strId; DeviceName = 'PC02' },
+            [pscustomobject]@{ Status = 'Healthy'; Message = 'ok'; CanRepair = $false; ClientId = 'GUID:99999999-2222-3333-4444-555555555555'; DeviceName = 'PC03' },
+            [pscustomobject]@{ Status = 'NotRun'; Message = 'no client'; CanRepair = $false })
+        $objResult = & $script:objDef.Compare $arrPeer[0] @{ SmsProvider = ''; SiteCode = '' } { throw 'called' } { throw 'called' } $arrPeer
+        $objResult.Status | Should -Be 'Issue'
+        $objResult.Message | Should -Be 'Client identity problem: the computer PC02 has the same client ID now.'
+        $objResult.CanRepair | Should -BeFalse
+        (& $script:objDef.Compare $arrPeer[2] @{ SmsProvider = ''; SiteCode = '' } { throw 'called' } { throw 'called' } $arrPeer).Status | Should -Be 'Healthy'
+    }
+    It 'gets the answers of all computers of the scan' {
+        Mock -ModuleName ClientHealth -CommandName Invoke-ClientHealthBlock -MockWith {
+            [pscustomobject]@{ Answer = @(
+                    [pscustomobject]@{ Status = 'Healthy'; Message = 'a'; CanRepair = $false; PSComputerName = 'PC01' }
+                    [pscustomobject]@{ Status = 'Healthy'; Message = 'b'; CanRepair = $false; PSComputerName = 'PC02' }); Error = @{} }
+        }
+        $objCheck = [pscustomobject]@{ Id = 'Peer'; Name = 'Peer'; ColumnTitle = 'Peer'; Kind = 'ScriptBlock'; Available = $true; CanRepair = $true; Retest = $false; StopsClient = $false; Stage = ''
+            Settings = @{}; DetectsProblems = $true; RepairDescription = ''; ManualAction = ''; Test = { }; Repair = { }
+            Compare = { param($Answer, $Settings, $Query, $Probe, $Peer) $Answer.Message = ('{0} of {1}' -f $Answer.Message, @($Peer).Count); $Answer } }
+        $arrRow = @(Invoke-ClientHealthCheckRun -Check $objCheck -ComputerName 'PC01', 'PC02' -Mode Check)
+        $arrRow.Count | Should -Be 2
+        ($arrRow | ForEach-Object -Process { $_.Finding }) | Should -Be @('a of 2', 'b of 2')
+    }
     It 'only reports a record of another name that the computer does not confirm' {
         $arrProbe = @(
             { throw 'offline' }
@@ -486,17 +555,27 @@ Describe 'Windows Update source' {
         $script:hashAu = @{ UseWUServer = 1 }
         $script:intFlags = 8197
         $script:hashMdm = $null
+        # The shape of a live client (lab, 5.00.9146): the capabilities are the registry value CoManagementFlags of the
+        # client. The policy class CCM_CoMgmt_Configuration has the enrollment settings and no capabilities, and
+        # CCM_CloudClientConfig.CoManagementFlags is a site setting (1 on the lab).
         Mock -CommandName Get-CimInstance -MockWith {
             switch ($ClassName) {
-                'CCM_CoMgmt_Configuration' { [pscustomobject]@{ CoManagementFlags = $script:intFlags } }
+                'CCM_CoMgmt_Configuration' { [pscustomobject]@{ MDMTenantID = 'tenant'; MDMEnrollmentUrl = 'https://enrollment.example' } }
+                'CCM_CloudClientConfig' { [pscustomobject]@{ CoManagementFlags = 1; SiteSettingsKey = 1 } }
                 'CCM_SoftwareUpdatesClientConfig' { [pscustomobject]@{ Enabled = $true } }
                 default { [pscustomobject]@{ ContentLocation = 'http://sup:8530' } }
             }
         }
         Mock -CommandName Get-ItemProperty -MockWith {
             if ($LiteralPath -like '*PolicyManager*') { if ($script:hashMdm) { [pscustomobject]$script:hashMdm } }
+            elseif ($LiteralPath -like '*\Microsoft\CCM') { if ($null -ne $script:intFlags) { [pscustomobject]@{ CoManagementFlags = $script:intFlags } } }
             elseif ($LiteralPath -like '*\AU') { [pscustomobject]$script:hashAu } else { [pscustomobject]$script:hashMain }
         }
+    }
+    It 'checks the source when the client has no co-management capabilities value' {
+        # A server, or a client with no co-management policy: the registry value is not there.
+        $script:intFlags = $null
+        (& $script:objDef.Test @{ UpdateServer = '' }).Status | Should -Be 'Healthy'
     }
     It 'accepts the software update point of the client' {
         (& $script:objDef.Test @{ UpdateServer = '' }).Status | Should -Be 'Healthy'

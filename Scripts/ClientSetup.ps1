@@ -134,7 +134,21 @@ function Get-ChBusyReason {
         # and 11 verifies.
         foreach ($objClass in @(@{ Name = 'CCM_Application'; State = @(11, 12) }, @{ Name = 'CCM_Program'; State = @(11, 12) },
                 @{ Name = 'CCM_SoftwareUpdate'; State = @(7, 11) })) {
-            foreach ($objItem in @(Get-CimInstance -Namespace 'root\ccm\ClientSDK' -ClassName $objClass.Name -ErrorAction Stop)) {
+            try {
+                $arrItem = @(Get-CimInstance -Namespace 'root\ccm\ClientSDK' -ClassName $objClass.Name -ErrorAction Stop)
+            } catch {
+                if ($objClass.Name -ne 'CCM_Program') { throw }
+                # CCM_Program gives no list while no user is logged on to the computer (CCMSDKProvider.log: "Failed to
+                # check whether the caller is the default logged on user"). The software distribution agent then says
+                # whether a program runs: a request that runs has the state Running or a process.
+                $arrItem = @()
+                foreach ($objRequest in @(Get-CimInstance -Namespace 'root\ccm\SoftMgmtAgent' -ClassName 'CCM_ExecutionRequestEx' -ErrorAction Stop)) {
+                    if (([string]$objRequest.State -eq 'Running') -or ([string]$objRequest.RunningState -eq 'Running') -or ([int]$objRequest.ProcessID -gt 0)) {
+                        return 'the client installs software'
+                    }
+                }
+            }
+            foreach ($objItem in $arrItem) {
                 if (($null -ne $objItem.PSObject.Properties['EvaluationState']) -and ($objClass.State -contains [int]$objItem.EvaluationState)) {
                     return 'the client installs software'
                 }

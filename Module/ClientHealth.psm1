@@ -2103,7 +2103,8 @@ function Invoke-ClientHealthCheckRun {
     foreach ($strName in $arrTarget) {
         $objAnswer = $objRun.Answer | Where-Object -FilterScript { [string](Get-ClientHealthValue -InputObject $_ -Name 'PSComputerName') -eq $strName } | Select-Object -Last 1
         if (($null -ne $objAnswer) -and ($Mode -eq 'Check') -and ($Check.Compare -is [scriptblock])) {
-            $objAnswer = & $Check.Compare $objAnswer $hashSettings $sbQuery $sbProbe | Select-Object -Last 1
+            # The Compare also gets the answers of all computers of this scan: two computers with the same value are proof.
+            $objAnswer = & $Check.Compare $objAnswer $hashSettings $sbQuery $sbProbe @($objRun.Answer) | Select-Object -Last 1
         }
         if ($null -eq $objAnswer) {
             $strMessage = 'The check returned no result.'

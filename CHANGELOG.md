@@ -4,6 +4,14 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Leave the Windows Update source alone when co-management gives the Windows Update policies to Intune. The check read the capabilities from a policy class that does not have them, so it reported a fault and the repair set the WSUS values.
+- Run the repairs that can stop the client on a computer with no logged on user. The client gives no list of programs there, and the repair ended with "the client did not say whether it installs software".
+- Report both computers of one scan that have the same client ID. The computer whose name the site record has was Healthy.
+- Give the check after a repair on the command line the expected values of the site. The Client Version check said "No wanted version" after an upgrade.
+- Split a list of checks such as `-Check A,B` in a dry run with `-WhatIf`.
+
 ## [2026.12.24.0008] - 2026-12-24
 
 ## 25 security and hardening fixes in repairs, exports and the orphan cleanup

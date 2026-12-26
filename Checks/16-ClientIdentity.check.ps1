@@ -82,52 +82,71 @@
     # the site until discovery, and two domains can have the same short name. The repair is offered only when another
     # computer answers now with the same client ID.
     Compare = {
-        param($Answer, [hashtable]$Settings, [scriptblock]$Query, [scriptblock]$Probe)
-        if ((-not $Settings['SmsProvider']) -or (-not $Settings['SiteCode'])) { return $Answer }
+        param($Answer, [hashtable]$Settings, [scriptblock]$Query, [scriptblock]$Probe, [object[]]$Peer)
         if ($null -eq $Answer.PSObject.Properties['ClientId']) { return $Answer }
         $strId = [string]$Answer.ClientId
         $strName = [string]$Answer.DeviceName
         if (($strId -notmatch '^GUID:[0-9A-Fa-f-]{36}$') -or ($strName -notmatch '^[A-Za-z0-9\-_]{1,63}$')) { return $Answer }
-        try {
-            $arrRecord = @(& $Query ("SELECT Name, SMSUniqueIdentifier, Client, Obsolete FROM SMS_R_System WHERE SMSUniqueIdentifier='{0}' OR Name='{1}'" -f $strId, $strName))
-        } catch {
-            $Answer.Message = ('{0} The site did not answer, so duplicate records were not checked.' -f $Answer.Message)
-            return $Answer
-        }
         $listFinding = New-Object -TypeName 'System.Collections.Generic.List[string]'
+        $listConfirmed = New-Object -TypeName 'System.Collections.Generic.List[string]'
         $boolTwin = $false
-        $arrSameId = @($arrRecord | Where-Object -FilterScript { $_.SMSUniqueIdentifier -eq $strId })
-        $arrOther = @($arrSameId | Where-Object -FilterScript { $_.Name -ne $strName } | ForEach-Object -Process { [string]$_.Name } | Select-Object -Unique)
-        foreach ($strOther in @($arrOther | Select-Object -First 5)) {
-            $objOther = $null
-            if (($null -ne $Probe) -and ($strOther -match '^[A-Za-z0-9\-_]{1,63}$')) {
-                try { $objOther = & $Probe $strOther } catch { $objOther = $null }
-            }
-            # The answer must come from a computer with that name: an old DNS record can lead to this computer.
-            if (($null -ne $objOther) -and ([string]$objOther.ClientId -eq $strId) -and ([string]$objOther.Name -eq $strOther)) {
-                $listFinding.Add(('the computer {0} has the same client ID now' -f $strOther))
-                $boolTwin = $true
-            } else {
-                $listFinding.Add(('the site has this client ID for {0}, which did not confirm it' -f $strOther))
+        $boolSite = [bool]($Settings['SmsProvider'] -and $Settings['SiteCode'])
+        $strSiteNote = ''
+        $arrSameId = @()
+        if ($boolSite) {
+            try {
+                $arrRecord = @(& $Query ("SELECT Name, SMSUniqueIdentifier, Client, Obsolete FROM SMS_R_System WHERE SMSUniqueIdentifier='{0}' OR Name='{1}'" -f $strId, $strName))
+            } catch {
+                $boolSite = $false
+                $strSiteNote = 'The site did not answer, so duplicate records were not checked.'
             }
         }
-        $intOwn = @($arrSameId | Where-Object -FilterScript { $_.Name -eq $strName }).Count
-        if ($intOwn -gt 1) { $listFinding.Add(('the site has {0} records with this client ID' -f $intOwn)) }
-        if (@($arrSameId | Where-Object -FilterScript { $_.Obsolete -eq 1 }).Count -gt 0) { $listFinding.Add('the site record of this client ID is obsolete') }
-        $arrActive = @($arrRecord | Where-Object -FilterScript { ($_.Name -eq $strName) -and ($_.Client -eq 1) -and ($_.Obsolete -ne 1) })
-        if ($arrActive.Count -gt 1) { $listFinding.Add(('the site has {0} client records that are not obsolete for the name {1}' -f $arrActive.Count, $strName)) }
+        if ($boolSite) {
+            $arrSameId = @($arrRecord | Where-Object -FilterScript { $_.SMSUniqueIdentifier -eq $strId })
+            $arrOther = @($arrSameId | Where-Object -FilterScript { $_.Name -ne $strName } | ForEach-Object -Process { [string]$_.Name } | Select-Object -Unique)
+            foreach ($strOther in @($arrOther | Select-Object -First 5)) {
+                $objOther = $null
+                if (($null -ne $Probe) -and ($strOther -match '^[A-Za-z0-9\-_]{1,63}$')) {
+                    try { $objOther = & $Probe $strOther } catch { $objOther = $null }
+                }
+                # The answer must come from a computer with that name: an old DNS record can lead to this computer.
+                if (($null -ne $objOther) -and ([string]$objOther.ClientId -eq $strId) -and ([string]$objOther.Name -eq $strOther)) {
+                    $listFinding.Add(('the computer {0} has the same client ID now' -f $strOther))
+                    $listConfirmed.Add($strOther)
+                    $boolTwin = $true
+                } else {
+                    $listFinding.Add(('the site has this client ID for {0}, which did not confirm it' -f $strOther))
+                }
+            }
+            $intOwn = @($arrSameId | Where-Object -FilterScript { $_.Name -eq $strName }).Count
+            if ($intOwn -gt 1) { $listFinding.Add(('the site has {0} records with this client ID' -f $intOwn)) }
+            if (@($arrSameId | Where-Object -FilterScript { $_.Obsolete -eq 1 }).Count -gt 0) { $listFinding.Add('the site record of this client ID is obsolete') }
+            $arrActive = @($arrRecord | Where-Object -FilterScript { ($_.Name -eq $strName) -and ($_.Client -eq 1) -and ($_.Obsolete -ne 1) })
+            if ($arrActive.Count -gt 1) { $listFinding.Add(('the site has {0} client records that are not obsolete for the name {1}' -f $arrActive.Count, $strName)) }
+        }
+        # Peer has the answers of all computers of this scan. Another computer that answered with the same client ID is
+        # proof, with or without a site. The site has one record for the two computers, with the name of the computer that
+        # sent the last data, so the computer with that name gets this finding only here. It gets no repair: the repair
+        # is for the other computer, and only one of the two must get a new identity.
+        foreach ($objPeer in @($Peer)) {
+            if (($null -eq $objPeer) -or ($null -eq $objPeer.PSObject.Properties['ClientId']) -or ($null -eq $objPeer.PSObject.Properties['DeviceName'])) { continue }
+            $strPeer = [string]$objPeer.DeviceName
+            if (([string]$objPeer.ClientId -ne $strId) -or ($strPeer -eq $strName) -or ($strPeer -notmatch '^[A-Za-z0-9\-_]{1,63}$') -or ($listConfirmed -contains $strPeer)) { continue }
+            $listFinding.Add(('the computer {0} has the same client ID now' -f $strPeer))
+            $listConfirmed.Add($strPeer)
+        }
         if ($listFinding.Count -gt 0) {
             $strPrefix = ''
             if ($Answer.Status -eq 'Issue') { $strPrefix = '{0} ' -f $Answer.Message }
             $Answer.Status = 'Issue'
             $Answer.Message = ('{0}Client identity problem: {1}.' -f $strPrefix, ($listFinding -join '; '))
             if ($boolTwin) { $Answer.CanRepair = $true }
-        } elseif ($arrSameId.Count -eq 0) {
+        } elseif ($boolSite -and ($arrSameId.Count -eq 0)) {
             $Answer.Message = ('{0} The site has no record with this client ID yet.' -f $Answer.Message)
         }
+        if ($strSiteNote) { $Answer.Message = ('{0} {1}' -f $Answer.Message, $strSiteNote) }
         $Answer
     }
-
     Repair = {
         param([hashtable]$Settings)
         if ($Settings.WhatIf) {
