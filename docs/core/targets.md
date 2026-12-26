@@ -4,7 +4,7 @@ The **Targets** group in the left panel chooses the computers that a scan checks
 
 ## What it does
 
-The radio buttons set where the names come from. The box under each button holds the names, the path, the group or the OU. A click in a box selects its button. The tool turns the entry into a list of computer names when you select **Scan (No Change)**.
+The radio buttons set where the names come from. The box under each button holds the names, the path, the group or the OU. When you select a box, the tool selects its button. The tool turns the entry into a list of computer names when you select **Scan (No Change)**.
 
 ## When to use it
 

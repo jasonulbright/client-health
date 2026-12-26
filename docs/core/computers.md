@@ -66,7 +66,7 @@ Turn the **Dark Theme** switch off, at the bottom of the left panel, to use the 
 
 ![The window in the light theme](../images/computers-light.png)
 
-### Read the log
+### Open the log
 
 Select **Log Output** to open the drawer. It shows the messages that the tool writes while it works. Select **Open Log File** to open the log file of the session.
 
