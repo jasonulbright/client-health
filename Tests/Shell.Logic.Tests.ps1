@@ -387,3 +387,42 @@ Describe 'Process and connection helpers' {
         (Test-ConnectionSetting -SiteCode 'MCM' -SiteServer 'cm01.contoso.com').IsValid | Should -BeTrue
     }
 }
+
+Describe 'Add-SiteRestartNote' {
+    BeforeAll {
+        $def = $script:Ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Add-SiteRestartNote' }, $true)
+        . ([scriptblock]::Create($def.Extent.Text))
+        function Add-LogLine { param([string]$Message) $script:Noted.Add($Message) }
+        function Get-SuiteActiveSite { $script:ActiveSite }
+    }
+    BeforeEach {
+        $script:Noted = New-Object System.Collections.Generic.List[string]
+        $script:NotedSiteCode = ''
+        $script:ActiveSite = $null
+        $script:Site = [pscustomobject]@{ Active = $false }
+        $global:Prefs = @{ SiteCode = '' }
+    }
+    It 'says nothing while no site code is saved' {
+        Add-SiteRestartNote
+        $script:Noted.Count | Should -Be 0
+    }
+    It 'asks for a restart one time after a site code is saved in a session with no site' {
+        $global:Prefs.SiteCode = 'AB1'
+        Add-SiteRestartNote
+        Add-SiteRestartNote
+        $script:Noted.Count | Should -Be 1
+        $script:Noted[0] | Should -BeLike 'Site AB1 is saved.*Restart the tool*'
+    }
+    It 'names the site that the next start takes before the saved code' {
+        $script:ActiveSite = [pscustomobject]@{ SiteCode = 'CD2'; Source = 'active-site.json' }
+        $global:Prefs.SiteCode = 'AB1'
+        Add-SiteRestartNote
+        $script:Noted[0] | Should -BeLike 'Site AB1 is saved.*folder of site CD2.'
+    }
+    It 'says nothing when the session has the folder of its site' {
+        $script:Site = [pscustomobject]@{ Active = $true }
+        $global:Prefs.SiteCode = 'AB1'
+        Add-SiteRestartNote
+        $script:Noted.Count | Should -Be 0
+    }
+}
