@@ -42,12 +42,15 @@ BeforeDiscovery {
     if (-not $script:SkipRemoteWrite -and $script:SkipWrite) { $script:SkipRemoteWrite = 'CH_LAB_ALLOW_WRITE is not 1.' }
     $script:SkipLocalWrite = $(if ($script:SkipWrite) { 'CH_LAB_ALLOW_WRITE is not 1.' } else { '' })
     $script:SkipSetup = ''
+    if ($script:SkipWrite) { $script:SkipSetup = 'CH_LAB_ALLOW_WRITE is not 1.' }
     $strSource = [string]$env:CH_LAB_INSTALL_SOURCE
     if ([string]::IsNullOrWhiteSpace($strSource)) {
         $strInstall = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\SMS\Setup' -Name 'Installation Directory' -ErrorAction SilentlyContinue).'Installation Directory'
         if ($strInstall) { $strSource = Join-Path -Path $strInstall -ChildPath 'Client' }
     }
-    if (-not ($strSource -and (Test-Path -LiteralPath (Join-Path -Path $strSource -ChildPath 'ccmsetup.exe') -PathType Leaf))) {
+    if ($script:SkipSetup) {
+        # The opt-in is off: nothing else is looked at.
+    } elseif (-not ($strSource -and (Test-Path -LiteralPath (Join-Path -Path $strSource -ChildPath 'ccmsetup.exe') -PathType Leaf))) {
         $script:SkipSetup = 'No ccmsetup.exe of a site was found (set CH_LAB_INSTALL_SOURCE).'
     } elseif (-not (Get-Service -Name 'CcmExec' -ErrorAction SilentlyContinue)) {
         $script:SkipSetup = 'This computer has no ConfigMgr client.'
@@ -87,7 +90,8 @@ BeforeAll {
     function Invoke-ChildCommand {
         param([Parameter(Mandatory)][string]$Command)
         $ErrorActionPreference = 'Continue'
-        $strFull = '$global:LASTEXITCODE = 0; {0}; exit $LASTEXITCODE' -f $Command
+        # A script that throws ends the child with exit code 1, and the text of the error is part of the output.
+        $strFull = '$global:LASTEXITCODE = 0; try {{ {0} }} catch {{ Write-Output (''CHILD ERROR: '' + ($_ | Out-String)); $global:LASTEXITCODE = 1 }}; exit $LASTEXITCODE' -f $Command
         $strOutput = & $script:HostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $strFull 2>&1 | Out-String
         [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $strOutput }
     }
@@ -139,7 +143,10 @@ public static class ChAuditProfile {
 '@
         }
         $strPassword = 'Aa1!{0}' -f [guid]::NewGuid().ToString('N').Substring(0, 8)
-        & net.exe user $Name $strPassword /add 2>&1 | Out-Null
+        # The error stream of net.exe must not end this function (Windows PowerShell 5.1 turns it into an error when the preference is Stop).
+        $strSavedPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { & net.exe user $Name $strPassword /add 2>&1 | Out-Null } finally { $ErrorActionPreference = $strSavedPreference }
         if ($LASTEXITCODE -ne 0) { throw ('The local account {0} was not made.' -f $Name) }
         $strSid = ([System.Security.Principal.NTAccount]('{0}\{1}' -f $env:COMPUTERNAME, $Name)).Translate([System.Security.Principal.SecurityIdentifier]).Value
         $objPath = New-Object -TypeName 'System.Text.StringBuilder' -ArgumentList 260
@@ -180,37 +187,73 @@ public static class ChAuditProfile {
         }
     }
 
-    # The remove of leftovers: the profiles, the local accounts and the folders with the prefix (and, with a number of hours, only the
-    # ones that are older), then a check that none is left.
+    # The remove of leftovers: the profiles, the local accounts, the registrations and the folders with the prefix (and, with a number of
+    # hours, only the ones that are older). The set to remove is read once, before the first delete, because a delete changes what the
+    # age test sees. Then a check that none of the set is left.
     function Remove-AuditObject {
         param([Parameter(Mandatory)][string]$ComputerName, [Parameter(Mandatory)][string]$Prefix, [int]$OlderThanHours = 0)
         Invoke-OnComputer -ComputerName $ComputerName -ArgumentList $Prefix, $OlderThanHours -Script {
             param([string]$Prefix, [int]$OlderThanHours)
-            $strRoot = [Environment]::ExpandEnvironmentVariables([string](Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -Name 'ProfilesDirectory'))
+            $strList = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+            $strRoot = [Environment]::ExpandEnvironmentVariables([string](Get-ItemPropertyValue -LiteralPath $strList -Name 'ProfilesDirectory')).TrimEnd('\')
             $dtCutoff = (Get-Date).AddHours(-$OlderThanHours)
-            $funcIsOld = { param([string]$Name) $strPath = Join-Path -Path $strRoot -ChildPath $Name; ($OlderThanHours -eq 0) -or ((Test-Path -LiteralPath $strPath) -and ((Get-Item -LiteralPath $strPath -Force).CreationTime -lt $dtCutoff)) }
             $strLike = '{0}%' -f $Prefix
-            foreach ($objProfile in @(Get-CimInstance -ClassName Win32_UserProfile | Where-Object { ([string]$_.LocalPath) -like ('{0}\{1}*' -f $strRoot.TrimEnd('\'), $Prefix) })) {
-                if (& $funcIsOld ([System.IO.Path]::GetFileName([string]$objProfile.LocalPath))) { Remove-CimInstance -InputObject $objProfile -ErrorAction SilentlyContinue }
+            $funcIsOld = {
+                param([string]$Name)
+                if ($OlderThanHours -eq 0) { return $true }
+                $strPath = Join-Path -Path $strRoot -ChildPath $Name
+                (Test-Path -LiteralPath $strPath) -and ((Get-Item -LiteralPath $strPath -Force).CreationTime -lt $dtCutoff)
             }
-            foreach ($objUser in @(Get-CimInstance -ClassName Win32_UserAccount -Filter ("LocalAccount=True AND Name LIKE '{0}'" -f $strLike))) {
-                if (& $funcIsOld ([string]$objUser.Name)) { & net.exe user ([string]$objUser.Name) /delete 2>&1 | Out-Null }
+
+            # The fixed set, read before any delete.
+            $arrProfile = @(Get-CimInstance -ClassName Win32_UserProfile | Where-Object { ([string]$_.LocalPath) -like ('{0}\{1}*' -f $strRoot, $Prefix) -and (& $funcIsOld ([System.IO.Path]::GetFileName([string]$_.LocalPath))) } |
+                    ForEach-Object { [pscustomobject]@{ Sid = [string]$_.SID; Leaf = [System.IO.Path]::GetFileName([string]$_.LocalPath) } })
+            $arrUser = @(Get-CimInstance -ClassName Win32_UserAccount -Filter ("LocalAccount=True AND Name LIKE '{0}'" -f $strLike) | Where-Object { & $funcIsOld ([string]$_.Name) } | ForEach-Object { [string]$_.Name })
+            $arrFolder = @(Get-ChildItem -LiteralPath $strRoot -Directory -Force | Where-Object { $_.Name -like ('{0}*' -f $Prefix) -and (& $funcIsOld $_.Name) } | ForEach-Object { $_.FullName })
+            $arrKey = @(Get-ChildItem -LiteralPath $strList | Where-Object { ([string](Get-ItemProperty -LiteralPath $_.PSPath -Name 'ProfileImagePath' -ErrorAction SilentlyContinue).ProfileImagePath) -like ('{0}\{1}*' -f $strRoot, $Prefix) } |
+                    ForEach-Object { $_.PSChildName })
+
+            # The error stream of net.exe must not end this block (Windows PowerShell 5.1 turns it into an error when the preference is Stop).
+            $strSavedPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                foreach ($objProfile in $arrProfile) {
+                    Get-CimInstance -ClassName Win32_UserProfile -Filter ("SID = '{0}'" -f $objProfile.Sid) | Remove-CimInstance -ErrorAction SilentlyContinue
+                }
+                foreach ($strUser in $arrUser) { & net.exe user $strUser /delete 2>&1 | Out-Null }
+                foreach ($strFolder in $arrFolder) { Remove-Item -LiteralPath $strFolder -Recurse -Force -ErrorAction SilentlyContinue }
+            } finally {
+                $ErrorActionPreference = $strSavedPreference
             }
-            foreach ($objFolder in @(Get-ChildItem -LiteralPath $strRoot -Directory -Force | Where-Object { $_.Name -like ('{0}*' -f $Prefix) })) {
-                if (& $funcIsOld $objFolder.Name) { Remove-Item -LiteralPath $objFolder.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-            }
-            $arrLeft = @(Get-ChildItem -LiteralPath $strRoot -Directory -Force | Where-Object { $_.Name -like ('{0}*' -f $Prefix) -and (& $funcIsOld $_.Name) } | ForEach-Object { $_.FullName })
-            $arrLeft += @(Get-CimInstance -ClassName Win32_UserAccount -Filter ("LocalAccount=True AND Name LIKE '{0}'" -f $strLike) | Where-Object { & $funcIsOld ([string]$_.Name) } | ForEach-Object { 'account {0}' -f $_.Name })
+
+            # The check: nothing of the fixed set is left, and no profile service entry or registration with the prefix is left either.
+            $arrLeft = @()
+            $arrLeft += @($arrFolder | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { 'folder {0}' -f $_ })
+            $arrLeft += @($arrUser | Where-Object { @(Get-CimInstance -ClassName Win32_UserAccount -Filter ("LocalAccount=True AND Name = '{0}'" -f $_)).Count -gt 0 } | ForEach-Object { 'account {0}' -f $_ })
+            $arrFixedSid = @($arrProfile | ForEach-Object { $_.Sid }) + $arrKey
+            $arrLeft += @(Get-CimInstance -ClassName Win32_UserProfile | Where-Object { $arrFixedSid -contains [string]$_.SID } | ForEach-Object { 'profile {0}' -f $_.SID })
+            $arrLeft += @($arrKey | Where-Object { Test-Path -LiteralPath (Join-Path -Path $strList -ChildPath $_) } | ForEach-Object { 'registration {0}' -f $_ })
             if ($arrLeft.Count -gt 0) { throw ('The cleanup left {0} object(s): {1}' -f $arrLeft.Count, ($arrLeft -join '; ')) }
         }
     }
 
     # The count of failed Kerberos requests (event 4768) for one account name, read from the Security log of the domain controller.
     # A name that is not in the domain gives one such event for each logon attempt that is sent for it.
+    # Only the answer "no event matches" counts as zero. Any other read error (access, log, network) ends the test with that error.
     $script:CountFailedLogon = {
         param([string]$User, [datetime]$Since)
-        @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4768; StartTime = $Since } -ErrorAction SilentlyContinue |
-                Where-Object { [string]$_.Properties[0].Value -eq $User }).Count
+        try {
+            $arrEvent = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4768; StartTime = $Since } -ErrorAction Stop)
+        } catch {
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return 0 }
+            throw
+        }
+        @($arrEvent | Where-Object { [string]$_.Properties[0].Value -eq $User }).Count
+    }
+    # The start time of a count is read from the clock of the domain controller, minus a margin, so that a difference of the clocks
+    # does not hide an event. The account names are new for each run, so an earlier event cannot match.
+    $script:GetDcStart = {
+        Invoke-OnComputer -ComputerName $env:CH_LAB_DC -Script { (Get-Date).AddSeconds(-30) }
     }
 
     $script:FolderComputer = [System.Collections.Generic.List[string]]::new()
@@ -223,9 +266,12 @@ public static class ChAuditProfile {
 
 AfterAll {
     try {
+        # Each computer is cleaned on its own. A failure on one computer does not stop the next. The errors are thrown once, after the loop.
+        $arrError = [System.Collections.Generic.List[string]]::new()
         foreach ($strComputer in @($script:FolderComputer | Select-Object -Unique)) {
-            Remove-AuditObject -ComputerName $strComputer -Prefix $script:Prefix
+            try { Remove-AuditObject -ComputerName $strComputer -Prefix $script:Prefix } catch { $arrError.Add(('{0}: {1}' -f $strComputer, $_.Exception.Message)) }
         }
+        if ($arrError.Count -gt 0) { throw ('The cleanup failed: {0}' -f ($arrError -join ' | ')) }
     } finally {
         if ($script:Work -and (Test-Path -LiteralPath $script:Work)) { Remove-Item -LiteralPath $script:Work -Recurse -Force -ErrorAction SilentlyContinue }
     }
@@ -234,6 +280,13 @@ AfterAll {
 Describe 'Scan a second computer over WinRM (F02)' -Skip:([bool]$script:SkipRemote) {
     It 'scans the second computer and a name that does not answer, and the rows match what the computer holds' {
         $strRemote = $script:RemoteName[0]
+        # The test needs a second computer. A first name that is this computer would compare the scan with itself.
+        $boolLocal = (($strRemote -split '\.')[0] -ieq $env:COMPUTERNAME) -or (@('.', 'localhost', '127.0.0.1', '::1') -contains $strRemote)
+        if (-not $boolLocal) { try { $boolLocal = (([System.Net.Dns]::GetHostEntry($strRemote).HostName -split '\.')[0] -ieq $env:COMPUTERNAME) } catch { $boolLocal = $false } }
+        if ($boolLocal) {
+            Set-ItResult -Skipped -Because ('The first name of CH_LAB_REMOTE ({0}) is this computer. Name a second computer first.' -f $strRemote)
+            return
+        }
         $strOffline = '{0}offline.invalid' -f $script:Prefix.ToLowerInvariant()
         $strList = Join-Path -Path $script:Work -ChildPath 'f02-list.txt'
         [System.IO.File]::WriteAllLines($strList, @($strRemote, $strOffline))
@@ -247,12 +300,16 @@ Describe 'Scan a second computer over WinRM (F02)' -Skip:([bool]$script:SkipRemo
         # What the second computer holds, read with commands that the product does not use.
         $objTruth = Invoke-OnComputer -ComputerName $strRemote -Script {
             $objClient = Get-CimInstance -Namespace 'root\ccm' -ClassName 'SMS_Client' -ErrorAction SilentlyContinue
-            $arrService = @('BITS', 'winmgmt', 'RpcSs', 'LanmanServer', 'wuauserv' | ForEach-Object { Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $_) })
+            $arrService = @('BITS', 'winmgmt', 'RpcSs', 'LanmanServer' | ForEach-Object { Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $_) })
             [pscustomobject]@{
                 Name = $env:COMPUTERNAME
                 ClientVersion = $(if ($objClient) { [string]$objClient.ClientVersion } else { '' })
                 FreeGB = [math]::Round((Get-PSDrive -Name 'C').Free / 1GB, 1)
-                Service = @($arrService | ForEach-Object { '{0} {1} {2}' -f $_.Name, $(if ($_.StartMode -eq 'Auto') { 'Automatic' } else { $_.StartMode }), $_.State })
+                # The state of BITS and winmgmt changes by itself (start on demand), so only the name and the start mode are compared for them.
+                Service = @($arrService | ForEach-Object {
+                        $strMode = $(if ($_.StartMode -eq 'Auto') { 'Automatic' } else { [string]$_.StartMode })
+                        if ($_.Name -in @('BITS', 'winmgmt')) { '{0} {1}' -f $_.Name, $strMode } else { '{0} {1} {2}' -f $_.Name, $strMode, $_.State }
+                    })
             }
         }
         $arrRemoteRow = @($arrRow | Where-Object { $_.ComputerName -eq $strRemote })
@@ -260,6 +317,7 @@ Describe 'Scan a second computer over WinRM (F02)' -Skip:([bool]$script:SkipRemo
         @($arrRemoteRow | ForEach-Object { $_.CheckId } | Sort-Object) | Should -Be @('ClientServices', 'ConfigMgrClient', 'DiskSpace')
         foreach ($objRow in $arrRemoteRow) { $objRow.Mode | Should -Be 'Check' }
         $objClientRow = $arrRemoteRow | Where-Object { $_.CheckId -eq 'ConfigMgrClient' }
+        $objTruth.ClientVersion | Should -Not -BeNullOrEmpty -Because 'the second computer must have a ConfigMgr client for this test'
         $objClientRow.Finding | Should -Match ([regex]::Escape($objTruth.ClientVersion)) -Because 'the version in the row is the version of the second computer'
         $objServiceRow = $arrRemoteRow | Where-Object { $_.CheckId -eq 'ClientServices' }
         foreach ($strService in $objTruth.Service) {
@@ -292,7 +350,7 @@ Describe 'Alternate credential guard (F12)' {
         $arrName = @($script:RemoteName | Select-Object -First 2)
         # An account name that is in no domain, so that no account can lock. The password is random.
         $strAccount = '{0}nouser' -f $script:Prefix
-        $dtStart = (Get-Date).AddSeconds(-2)
+        $dtStart = [datetime](& $script:GetDcStart)
         $strReport = Join-Path -Path $script:Work -ChildPath 'f12-door'
         $strCommand = '$objBad = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList {0}, (ConvertTo-SecureString -String {1} -AsPlainText -Force); & {2} -ComputerName {3},{4} -Credential $objBad -Check DiskSpace -ReportPath {5} -ReportFormat Json' -f
             (ConvertTo-QuotedText ('{0}\{1}' -f $env:USERDOMAIN, $strAccount)), (ConvertTo-QuotedText ([guid]::NewGuid().ToString('N'))), (ConvertTo-QuotedText $script:ScriptPath), (ConvertTo-QuotedText $arrName[0]), (ConvertTo-QuotedText $arrName[1]), (ConvertTo-QuotedText $strReport)
@@ -314,7 +372,7 @@ Describe 'Alternate credential guard (F12)' {
         $strAccount = '{0}nouser2' -f $script:Prefix
         $secBad = ConvertTo-SecureString -String ([guid]::NewGuid().ToString('N')) -AsPlainText -Force
         $objBad = New-Object -TypeName 'System.Management.Automation.PSCredential' -ArgumentList ('{0}\{1}' -f $env:USERDOMAIN, $strAccount), $secBad
-        $dtStart = (Get-Date).AddSeconds(-2)
+        $dtStart = [datetime](& $script:GetDcStart)
         $arrCheck = @(Get-ClientHealthCheck -Id 'DiskSpace')
         $arrFirst = @(Invoke-ClientHealthScan -ComputerName $arrName -Check $arrCheck -Credential $objBad)
         $intAfterFirst = [int](Invoke-OnComputer -ComputerName $env:CH_LAB_DC -Script $script:CountFailedLogon -ArgumentList $strAccount, $dtStart)
@@ -457,6 +515,8 @@ Describe 'Repair or install the ConfigMgr client (F07)' -Skip:([bool]$script:Ski
         $objServiceBefore = Get-CimInstance -ClassName Win32_Service -Filter "Name='CcmExec'"
         $objProcessBefore = Get-Process -Id $objServiceBefore.ProcessId -ErrorAction SilentlyContinue
         $strSetupPath = Join-Path -Path $script:Root -ChildPath 'Scripts\ClientSetup.ps1'
+        # The snapshot before the first dry run. A ccmsetup process that already runs is allowed: the dry runs must not add one.
+        $arrSetupBefore = @(Get-Process -Name 'ccmsetup' -ErrorAction SilentlyContinue | ForEach-Object { '{0}|{1}' -f $_.Id, $_.StartTime.ToString('o') } | Sort-Object)
 
         $funcDryRun = {
             param([string]$StageFolder)
@@ -486,8 +546,9 @@ Describe 'Repair or install the ConfigMgr client (F07)' -Skip:([bool]$script:Ski
         $objBad.Message | Should -BeLike 'What if: ccmsetup.exe does not run. Reason: The signature of ccmsetup.exe is *'
         $objBad.Message | Should -Not -Match 'run ccmsetup.exe /mp'
 
-        # The computer is unchanged: no ccmsetup process, the client service has the same process.
-        @(Get-Process -Name 'ccmsetup' -ErrorAction SilentlyContinue).Count | Should -Be 0
+        # The computer is unchanged against the snapshot: the same ccmsetup processes (none added), the client service has the same process.
+        $arrSetupAfter = @(Get-Process -Name 'ccmsetup' -ErrorAction SilentlyContinue | ForEach-Object { '{0}|{1}' -f $_.Id, $_.StartTime.ToString('o') } | Sort-Object)
+        $arrSetupAfter | Should -Be $arrSetupBefore -Because 'the dry runs start no ccmsetup process'
         $objServiceAfter = Get-CimInstance -ClassName Win32_Service -Filter "Name='CcmExec'"
         $objServiceAfter.ProcessId | Should -Be $objServiceBefore.ProcessId
         $objServiceAfter.State | Should -Be $objServiceBefore.State

@@ -30,7 +30,6 @@ BeforeAll {
     $script:Prefix = 'CHAUDIT-{0}-' -f $script:RunId
     $script:ProfileRoot = [Environment]::ExpandEnvironmentVariables([string](Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -Name 'ProfilesDirectory'))
     $script:Work = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('CHAUDIT-{0}-window' -f $script:RunId)
-    [void](New-Item -ItemType Directory -Path $script:Work -Force)
     $script:ActionLog = Join-Path -Path $script:Work -ChildPath 'actions.log'
 
     function Get-OwnFolder {
@@ -46,17 +45,17 @@ BeforeAll {
         (Get-Item -LiteralPath $strFile -Force).LastWriteTime = $dtOld
         (Get-Item -LiteralPath $strDir -Force).LastWriteTime = $dtOld
     }
-    # Folders of a killed run (older than one hour) go first.
-    $dtCutoff = (Get-Date).AddHours(-1)
-    foreach ($objOld in @(Get-ChildItem -LiteralPath $script:ProfileRoot -Directory -Force | Where-Object { $_.Name -like 'CHAUDIT-*' -and $_.CreationTime -lt $dtCutoff })) {
-        Remove-Item -LiteralPath $objOld.FullName -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
     $script:StrOld = '{0}w-old' -f $script:Prefix
     $script:StrYoung = '{0}w-young' -f $script:Prefix
     $script:StrPlain = '{0}w-plain' -f $script:Prefix
     $script:Result = $null
     if ($script:WindowGuard.Allowed -and ($env:CH_LAB_ALLOW_WRITE -eq '1')) {
+        [void](New-Item -ItemType Directory -Path $script:Work -Force)
+        # Folders of a killed run (older than one hour) go first. This runs only when both opt-ins are on.
+        $dtCutoff = (Get-Date).AddHours(-1)
+        foreach ($objOld in @(Get-ChildItem -LiteralPath $script:ProfileRoot -Directory -Force | Where-Object { $_.Name -like 'CHAUDIT-*' -and $_.CreationTime -lt $dtCutoff })) {
+            Remove-Item -LiteralPath $objOld.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
         New-OldFolder -Name $script:StrOld -AgeDays 400
         New-OldFolder -Name $script:StrYoung -AgeDays 0
         New-OldFolder -Name $script:StrPlain -AgeDays 400 -Hive $false
