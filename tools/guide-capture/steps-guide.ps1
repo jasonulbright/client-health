@@ -76,16 +76,15 @@ Section 'scan' {
     Set-Text (Get-El $win 'txtFilter') ''; Start-Sleep -Milliseconds 400
     $null = Select-FindingRow
 }
-Section 'checks' {
-    # The checks list is on the main window, beside the matrix.
-    Shot $win 'checks-view'
-}
 Section 'export' {
     New-Item -ItemType Directory -Path (Join-Path $appDir 'data\report') -Force | Out-Null
     Invoke-El (Get-El $win 'btnExport'); File-Dialog (Join-Path $appDir 'data\report\ClientHealth-guide') 'export-save-dialog'
     Start-Sleep -Seconds 2
     $null = Select-FindingRow
+    # The log drawer shows the paths of the export. It starts closed.
+    Expand-El (Get-El $win 'expLog'); Start-Sleep -Milliseconds 600; Show-LogTail
     Shot $win 'exported'
+    Collapse-El (Get-El $win 'expLog'); Start-Sleep -Milliseconds 400
 }
 # Enable Actions stays on from the section 'actions'. The steps choose Cancel or Dry Run and never Run.
 Section 'actions' {
@@ -118,7 +117,6 @@ Section 'light' {
     Toggle-El (Get-El $win 'toggleTheme'); Start-Sleep -Seconds 1
     $null = Select-FindingRow; Hide-LogTail; Shot $win 'computers-light'
     Extra 'scan button' { Sample-El (Get-El $win 'btnScan') 'scan button normal (light)'; Sample-El (Get-El $win 'btnRepair') 'repair button normal (light)' }
-    Hide-LogTail; Shot $win 'checks-light'
     Invoke-El (Get-El $win 'btnOptions'); $d = Find-Top 'Options' 10; Shot $d 'options-light'; Invoke-El (Get-El $d 'btnCancel'); Start-Sleep -Milliseconds 800
     Set-DryRunBox $false
     Invoke-El (Get-El $win 'btnRepair'); $dlg = Find-Top 'Confirm Action' 15; Shot $dlg 'repair-confirm-light'; Invoke-El (Get-El $dlg 'btnActionCancel'); Start-Sleep -Milliseconds 800
