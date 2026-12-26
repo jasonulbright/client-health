@@ -1,10 +1,10 @@
 # Troubleshooting
 
-This page lists the most common problems with their cause and fix. The window shows a fixed text. The reason is in the log file: select **Open Log File** under the matrix.
+This page lists the most common problems with their cause and fix. The window shows a fixed text. The reason is in the log file: open **Log Output** and select **Open Log File**.
 
 ## WinRM did not answer
 
-The matrix row has the result Offline and the text "WinRM did not answer. The log file has the reason."
+The **Connection** column of the matrix says Offline, and the finding says "WinRM did not answer. The log file has the reason."
 
 | Cause | Fix |
 |---|---|
@@ -19,7 +19,11 @@ The matrix row has the result Offline and the text "WinRM did not answer. The lo
 
 The row says "The account is not an administrator on this computer. Most checks return NotRun."
 
-Use an account that is a local administrator on the computer, or set an alternate credential. See [Permissions](reference/permissions.md).
+Use an account that is a local administrator on the computer, or set an alternate credential.
+
+## The scan stops at a refused credential
+
+The account name or the password is wrong, or the account is locked, disabled or expired. The tool stops, so that the account does not lock. Check the account, select **Set**, and scan again. See [Targets](core/targets.md). See [Permissions](reference/permissions.md).
 
 ## A check returns Not run
 
@@ -31,21 +35,21 @@ The check could not run. The finding says why. Common causes:
 
 ## The scan finds many problems on a computer that works
 
-Some checks report findings that do not stop the ConfigMgr client, for example **Orphaned Windows Installer Files** and **Unquoted Program Paths (CWE-428)**. Clear the tick of a check on the Checks view to leave it out of a scan. See [Checks](core/checks.md).
+Some checks report findings that do not stop the ConfigMgr client, for example **Orphaned Windows Installer Files** and **Unquoted Program Paths (CWE-428)**. Clear the tick of a check in **Checks** to leave it out of a scan. See [Checks](core/checks.md).
 
-## The Repair button is off
+## The repair button is off
 
 | Cause | Fix |
 |---|---|
-| **Enable Actions** is off. | Turn on **Enable Actions** in the sidebar. |
+| **Enable Actions** is off. | Turn on **Enable Actions**. A dry run needs no switch: tick **Dry Run (WhatIf)**. |
 | No computer is ticked. | Tick a computer, or select **Tick All With a Finding**. |
-| The scan found nothing that a repair can fix. | Check the Repair column on the Checks view. A check with "Manual:" has no repair. |
+| The scan found nothing that a repair can fix. | Point at the check in **Checks**. A check with "Manual:" has no repair. |
 
-**Dry Run** needs only a ticked computer.
+With **Dry Run (WhatIf)** ticked, the button needs only a ticked computer.
 
 ## The result of a repair is still Fail
 
-The tool runs the check again after a repair. The row keeps the result Fail when the repair did not fix the problem, or when the computer must restart first. Check the finding and the action log. See [Repair](core/repair.md).
+The tool runs the check again after a repair. The cell keeps the text Fail when the repair did not fix the problem, or when the computer must restart first. Check the finding and the action log. See [Repair](core/repair.md).
 
 ## The tool shows a warning when you close the window
 

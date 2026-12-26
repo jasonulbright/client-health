@@ -1,6 +1,6 @@
 # Client Health documentation
 
-Client Health checks the ConfigMgr client, and the Windows parts that it needs, on one computer or on many computers. It has 27 checks. A scan runs 26 of them by default. It works over WinRM and shows the result as a matrix: one row for each computer and one column for each check. The scan only reads. A repair changes a computer only when **Enable Actions** is on, after a confirmation. This page links every page of the documentation.
+Client Health checks the ConfigMgr client, and the Windows parts that it needs, on one computer or on many computers. It has 27 checks. A scan runs 26 of them by default. It reaches other computers over WinRM and shows the result as a matrix: one row for each computer and one column for each ticked check. The scan only reads. A repair changes a computer only when **Enable Actions** is on, after a confirmation. This page links every page of the documentation.
 
 ## Start
 
@@ -9,8 +9,8 @@ Client Health checks the ConfigMgr client, and the Windows parts that it needs, 
 ## Core
 
 - [Targets](core/targets.md): the target types, the names, a list file, a group, an OU and the alternate credential.
-- [Computers](core/computers.md): the scan, the matrix, the filter and the result of a computer that does not answer.
-- [Checks](core/checks.md): choose the checks, set the number of computers at the same time, reload the check files.
+- [Computers](core/computers.md): the window, the scan, the matrix, the filter, the log drawer and the result of a computer that does not answer.
+- [Checks](core/checks.md): choose the checks, set the number of computers at the same time, reload the check files, set the repair source.
 - [Repair](core/repair.md): Enable Actions, the dry run, the confirmation, the result notice and the action log.
 - [Export](core/export.md): Export Report, with the CSV files and the HTML report.
 - [Options dialog](core/options.md): the site connection, the expected client values and About.
