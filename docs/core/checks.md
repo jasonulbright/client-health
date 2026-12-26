@@ -22,7 +22,7 @@ None. The list shows before the first scan.
 2. Point at a check to read what it finds and what its repair does.
 3. Select **Scan (No Change)**.
 
-![The checks of the window](../images/checks-view.png)
+![The window after a scan, with the Checks group in the left panel](../images/computers-matrix.png)
 
 If no check is ticked, **Scan (No Change)** shows a message and does nothing.
 
@@ -49,10 +49,6 @@ Without a source, DISM uses Windows Update. To use another source:
 3. For a source on this computer, tick **Copy From This Computer First**. **Browse File** and **Browse Folder** choose the source and set this tick.
 
 With the tick, a repair copies the source to a folder `ClientHealthSource-<random>` below the Windows folder of each target, and removes the copy after the run. A dry run copies nothing. This computer reads the source instead, and compares the edition and the build of its images with each target. A build that differs gives a warning.
-
-### Use the light theme
-
-![The checks in the light theme](../images/checks-light.png)
 
 ## Options and settings of this page
 
