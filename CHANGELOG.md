@@ -4,6 +4,10 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.26.0009] - 2026-12-26
+
+## 6 fixes from lab proofs of the client upgrade, the duplicate client ID and the Intune update source
+
 ### Fixed
 
 - Leave the Windows Update source alone when co-management gives the Windows Update policies to Intune. The check read the capabilities from a policy class that does not have them, so it reported a fault and the repair set the WSUS values.
