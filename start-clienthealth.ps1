@@ -191,7 +191,10 @@ function Add-SiteRestartNote {
     $code = ([string]$global:Prefs.SiteCode).Trim()
     if ($script:Site.Active -or -not $code -or $code -eq $script:NotedSiteCode) { return }
     $script:NotedSiteCode = $code
-    Add-LogLine ('Site {0} is saved. This session has no site data folder. Restart the tool to use the folder of site {0}.' -f $code)
+    # The next start reads the environment and the launcher choice before the saved code.
+    $active = Get-SuiteActiveSite
+    $next = if ($active) { $active.SiteCode } else { $code }
+    Add-LogLine ('Site {0} is saved. This session has no site data folder. Restart the tool to use the folder of site {1}.' -f $code, $next)
 }
 
 # Shows the saved site code and site server at the right end of the footer. The footer is read-only text.
