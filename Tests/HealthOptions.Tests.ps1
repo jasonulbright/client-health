@@ -430,6 +430,16 @@ Describe 'Client identity' {
         $objCopy.CanRepair | Should -BeTrue
         @([regex]::Matches($objCopy.Message, 'computer PC01 has the same client ID now')).Count | Should -Be 1
     }
+    It 'gives one finding for a computer of the scan that the site names and that did not answer the probe' {
+        $arrPeer = @((New-Answer), [pscustomobject]@{ Status = 'Healthy'; Message = 'ok'; CanRepair = $false; ClientId = $script:strId; DeviceName = 'PC02' })
+        $objResult = & $script:objDef.Compare $arrPeer[0] $script:hashSite { New-Record; New-Record -Name 'PC02' } { $null } $arrPeer
+        $objResult.Status | Should -Be 'Issue'
+        $objResult.Message | Should -Be 'Client identity problem: the computer PC02 has the same client ID now.'
+        $objResult.CanRepair | Should -BeFalse
+        # A computer that is not in the scan keeps the finding of the site.
+        $objOther = & $script:objDef.Compare (New-Answer) $script:hashSite { New-Record; New-Record -Name 'PC02'; New-Record -Name 'PC04' } { $null } $arrPeer
+        $objOther.Message | Should -Be 'Client identity problem: the site has this client ID for PC04, which did not confirm it; the computer PC02 has the same client ID now.'
+    }
     It 'reports computers of one scan with the same client ID without a site, with no repair' {
         $arrPeer = @((New-Answer), [pscustomobject]@{ Status = 'Healthy'; Message = 'ok'; CanRepair = $false; ClientId = $script:strId; DeviceName = 'PC02' },
             [pscustomobject]@{ Status = 'Healthy'; Message = 'ok'; CanRepair = $false; ClientId = 'GUID:99999999-2222-3333-4444-555555555555'; DeviceName = 'PC03' },

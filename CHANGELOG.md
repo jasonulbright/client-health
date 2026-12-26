@@ -8,6 +8,7 @@ All notable changes to Client Health are documented in this file.
 
 - Leave the Windows Update source alone when co-management gives the Windows Update policies to Intune. The check read the capabilities from a policy class that does not have them, so it reported a fault and the repair set the WSUS values.
 - Run the repairs that can stop the client on a computer with no logged on user. The client gives no list of programs there, and the repair ended with "the client did not say whether it installs software".
+- Use the 64-bit registry for the co-management capabilities and the MDM policy when the script runs in a 32-bit PowerShell. The check found no value there, and the repair could set the WSUS values of a client that Intune holds.
 - Report both computers of one scan that have the same client ID. The computer whose name the site has for that client ID was Healthy.
 - Give the check after a repair on the command line the expected values of the site. The Client Version check said "No wanted version" after an upgrade.
 - Split a list of checks such as `-Check A,B` in a dry run with `-WhatIf`.

@@ -13,6 +13,30 @@ function Get-ChPolicyValue {
     $objKey.PSObject.Properties[$Name].Value
 }
 
+function Get-ChNativeKey {
+    # The values of a key below HKLM, from the 64-bit view of the registry. A 32-bit PowerShell on 64-bit Windows (a
+    # package program, for example) gets SOFTWARE\Microsoft from WOW6432Node, where the client and the MDM policy
+    # have no values. An answer from there would say that no other authority holds the Windows Update source.
+    param([string]$SubKey)
+    if ([Environment]::Is64BitProcess -or (-not [Environment]::Is64BitOperatingSystem)) {
+        return (Get-ItemProperty -LiteralPath ('HKLM:\{0}' -f $SubKey) -ErrorAction SilentlyContinue)
+    }
+    $objBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $objKey = $objBase.OpenSubKey($SubKey)
+        if ($null -eq $objKey) { return $null }
+        try {
+            $hashValue = [ordered]@{}
+            foreach ($strValueName in @($objKey.GetValueNames() | Where-Object -FilterScript { $_ })) { $hashValue[$strValueName] = $objKey.GetValue($strValueName) }
+            [pscustomobject]$hashValue
+        } finally {
+            $objKey.Close()
+        }
+    } finally {
+        $objBase.Close()
+    }
+}
+
 function Get-ChOtherAuthority {
     # The reason why ConfigMgr does not own the Windows Update source, or an empty text. With co-management, the workload
     # "Windows Update policies" (bit 16 of the capabilities: 8197 ConfigMgr, 8213 Intune) can be with Intune while the
@@ -20,12 +44,14 @@ function Get-ChOtherAuthority {
     # value CoManagementFlags (live client 5.00.9146: 8197; CoManagementHandler.log and WUAHandler.log show the same
     # number). The policy class CCM_CoMgmt_Configuration has the enrollment settings and no capabilities, and
     # CCM_CloudClientConfig.CoManagementFlags is a site setting, so neither is read here.
-    $objFlags = Get-ChPolicyValue -Key 'HKLM:\SOFTWARE\Microsoft\CCM' -Name 'CoManagementFlags'
+    $objClientKey = Get-ChNativeKey -SubKey 'SOFTWARE\Microsoft\CCM'
+    $objFlags = $null
+    if (($null -ne $objClientKey) -and ($null -ne $objClientKey.PSObject.Properties['CoManagementFlags'])) { $objFlags = $objClientKey.PSObject.Properties['CoManagementFlags'].Value }
     $intFlags = 0
     if (($null -ne $objFlags) -and [int]::TryParse([string]$objFlags, [ref]$intFlags) -and (($intFlags -band 16) -ne 0)) {
         return 'co-management gives the Windows Update policies to Intune'
     }
-    $objMdm = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Update' -ErrorAction SilentlyContinue
+    $objMdm = Get-ChNativeKey -SubKey 'SOFTWARE\Microsoft\PolicyManager\current\device\Update'
     if (($null -ne $objMdm) -and (@($objMdm.PSObject.Properties | Where-Object -FilterScript { ($_.Name -notlike 'PS*') -and ($_.Name -notlike '*_ProviderSet') -and ($_.Name -notlike '*_WinningProvider') }).Count -gt 0)) {
         return 'an MDM authority sets Windows Update policy on the computer'
     }

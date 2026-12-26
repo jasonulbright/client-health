@@ -132,6 +132,8 @@
             if (($null -eq $objPeer) -or ($null -eq $objPeer.PSObject.Properties['ClientId']) -or ($null -eq $objPeer.PSObject.Properties['DeviceName'])) { continue }
             $strPeer = [string]$objPeer.DeviceName
             if (([string]$objPeer.ClientId -ne $strId) -or ($strPeer -eq $strName) -or ($strPeer -notmatch '^[A-Za-z0-9\-_]{1,63}$') -or ($listConfirmed -contains $strPeer)) { continue }
+            # The answer of the scan is the proof, so the finding that the computer did not confirm the ID goes.
+            [void]$listFinding.Remove(('the site has this client ID for {0}, which did not confirm it' -f $strPeer))
             $listFinding.Add(('the computer {0} has the same client ID now' -f $strPeer))
             $listConfirmed.Add($strPeer)
         }

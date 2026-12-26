@@ -154,6 +154,33 @@ Describe 'Windows Update source on a client where Intune holds the Windows Updat
         }
     }
 
+    It 'reads the capabilities and the MDM policy from the 64-bit registry in a 32-bit PowerShell' {
+        # A 32-bit PowerShell gets HKLM\SOFTWARE\Microsoft from WOW6432Node. The check must not read the values there.
+        $strHost32 = Join-Path -Path $env:windir -ChildPath 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+        if ((-not [Environment]::Is64BitOperatingSystem) -or (-not (Test-Path -LiteralPath $strHost32))) {
+            Set-ItResult -Skipped -Because 'the computer has no 32-bit Windows PowerShell on 64-bit Windows'
+            return
+        }
+        $strCheckFile = Join-Path -Path $script:strRepository -ChildPath 'Checks\46-UpdateSource.check.ps1'
+        $strCommand = "`$objDefinition = & '{0}'; `$objResult = & `$objDefinition.Test @{{ UpdateServer = '' }}; '{{0}}|{{1}}|{{2}}' -f [Environment]::Is64BitProcess, `$objResult.Status, `$objResult.Message" -f $strCheckFile.Replace("'", "''")
+        Set-FixtureCapability -Value 8213
+        $strOut = [string](@(& $strHost32 -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $strCommand) | Select-Object -Last 1)
+        $strOut | Should -Be 'False|NotRun|Not checked: co-management gives the Windows Update policies to Intune.'
+        Set-FixtureCapability -Value 8197
+        (([string](@(& $strHost32 -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $strCommand) | Select-Object -Last 1)) -split '\|')[1] | Should -Be 'Issue'
+        if (Test-Path -LiteralPath $script:strMdmKey) { return }
+        [void](New-Item -Path $script:strMdmKey -Force -ErrorAction Stop)
+        $script:boolMdmKeyMade = $true
+        try {
+            Set-ItemProperty -LiteralPath $script:strMdmKey -Name 'DeferQualityUpdatesPeriodInDays' -Value 0 -Type DWord -ErrorAction Stop
+            $strOut = [string](@(& $strHost32 -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $strCommand) | Select-Object -Last 1)
+            $strOut | Should -Be 'False|NotRun|Not checked: an MDM authority sets Windows Update policy on the computer.'
+        } finally {
+            Remove-Item -LiteralPath $script:strMdmKey -Recurse -Force -ErrorAction SilentlyContinue
+            $script:boolMdmKeyMade = Test-Path -LiteralPath $script:strMdmKey
+        }
+    }
+
     It 'checks the source again when the capabilities value is not there (no co-management)' {
         Remove-ItemProperty -LiteralPath $script:strClientKey -Name 'CoManagementFlags' -ErrorAction SilentlyContinue
         $objResult = & $script:objDef.Test @{ UpdateServer = '' }
