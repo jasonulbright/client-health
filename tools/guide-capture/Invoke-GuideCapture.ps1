@@ -169,7 +169,7 @@ try {
         # of an earlier capture of this app, found by the process ids in its ledger.
         Invoke-Command $session {
             param($d, $lock, $token)
-            if (([string](Get-Content -LiteralPath $lock -Raw -ErrorAction SilentlyContinue)).Trim() -ne $token) { throw 'The capture lock is lost.' }
+            if (-not (Test-Path -LiteralPath $lock) -or ([string](Get-Content -LiteralPath $lock -Raw -ErrorAction Stop)).Trim() -ne $token) { throw 'The capture lock is lost.' }
             $ledger = Join-Path $d '.pids'
             if (Test-Path -LiteralPath $ledger) { foreach ($entry in @(Get-Content -LiteralPath $ledger)) { $a = $entry -split '\|'; $p = Get-Process -Id ([int]$a[0]) -ErrorAction SilentlyContinue; if ($p -and $p.Id -ne $PID -and $p.StartTime.Ticks -eq [long]$a[1]) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } }
             Start-Sleep -Seconds 2
@@ -184,14 +184,15 @@ try {
         Copy-Item (Join-Path $here 'main.ps1') (Join-Path $root 'ui\main.ps1') -ToSession $session -Force
         Copy-Item (Join-Path $here $steps) (Join-Path $root 'ui\steps.ps1') -ToSession $session -Force
         Invoke-Command $session {
-            param($r, $user, $json, $task)
+            param($r, $user, $json, $task, $lockFile, $token)
             Set-Content (Join-Path $r 'ui\capture.json') $json -Encoding UTF8
             Remove-Item (Join-Path $r 'ui\out') -Recurse -Force -ErrorAction SilentlyContinue
             $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$r\ui\main.ps1`" -GuideRoot `"$r`""
             $pr = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+            if (-not (Test-Path -LiteralPath $lockFile) -or ([string](Get-Content -LiteralPath $lockFile -Raw -ErrorAction Stop)).Trim() -ne $token) { throw 'The capture lock is lost.' }
             Register-ScheduledTask -TaskName $task -Action $act -Principal $pr -Force | Out-Null
             Start-ScheduledTask $task
-        } -ArgumentList $root, $LogonUser, $captureJson, $taskName
+        } -ArgumentList $root, $LogonUser, $captureJson, $taskName, $lockPath, $lockToken
         $end = (Get-Date).AddMinutes($Minutes)
         $done = $false
         do {
@@ -201,9 +202,10 @@ try {
                 $state = Invoke-Command $session {
                     param($r, $path, $task, $token)
                     # The capture stops when its lock is gone or belongs to another capture.
-                    $lock = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
-                    if (-not $lock -or ([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim() -ne $token) { throw 'The capture lock is lost.' }
-                    $lock.LastWriteTime = Get-Date
+                    # A failed read is not a lost lock: the next poll reads again. Only its own lock is touched.
+                    try { $held = ([string](Get-Content -LiteralPath $path -Raw -ErrorAction Stop)).Trim() } catch { $held = $null }
+                    if (-not (Test-Path -LiteralPath $path) -or ($null -ne $held -and $held -ne $token)) { throw 'The capture lock is lost.' }
+                    if ($held -eq $token) { (Get-Item -LiteralPath $path).LastWriteTime = Get-Date }
                     [pscustomobject]@{ Done = (Test-Path (Join-Path $r 'ui\out\finished.flag')); Task = (Get-ScheduledTask $task -ErrorAction SilentlyContinue).State; Result = (Get-ScheduledTaskInfo $task -ErrorAction SilentlyContinue).LastTaskResult; Ids = @(Get-Content -LiteralPath (Join-Path $r '.pids') -ErrorAction SilentlyContinue) }
                 } -ArgumentList $root, $lockPath, $taskName, $lockToken
             }
@@ -296,8 +298,8 @@ finally {
     # A lock can be lost outside the poll loop too. Without its own lock the run cleans nothing up.
     if ($haveLock -and $session) {
         try {
-            $held = Invoke-Command $session { param($path) ([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim() } -ArgumentList $lockPath
-            if ($held -ne $lockToken) { $haveLock = $false; $lockLost = $true }
+            $held = Invoke-Command $session { param($path) if (-not (Test-Path -LiteralPath $path)) { return '' }; try { ([string](Get-Content -LiteralPath $path -Raw -ErrorAction Stop)).Trim() } catch { $null = $_ } } -ArgumentList $lockPath
+            if ($null -ne $held -and $held -ne $lockToken) { $haveLock = $false; $lockLost = $true }
         } catch { Write-Warning "Reading the capture lock failed: $($_.Exception.Message)" }
     }
     if ($lockLost -and $session) {
@@ -318,10 +320,20 @@ finally {
         } -ArgumentList $taskName, $root
     } catch { Write-Warning "Cleanup of the scheduled task failed: $($_.Exception.Message)" }
     try { Invoke-Command $session { param($r) Remove-Item $r -Recurse -Force -ErrorAction SilentlyContinue } -ArgumentList $root } catch { Write-Warning "Cleanup of $root failed: $($_.Exception.Message)" } }
-    # Remove the lock only when this capture took it.
+    # Release the lock last. It runs whatever $haveLock says (a lost reply can leave the run's own lock behind) and removes only the own text.
     try {
-        if ($haveLock -and $session) {
-            Invoke-Command $session { param($path, $token) if ((Test-Path -LiteralPath $path) -and (([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim() -eq $token)) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } } -ArgumentList $lockPath, $lockToken
+        if ($session) {
+            Invoke-Command $session {
+                param($path, $token)
+                for ($attempt = 1; $attempt -le 3; $attempt++) {
+                    if (-not (Test-Path -LiteralPath $path)) { return }
+                    try {
+                        if (([string](Get-Content -LiteralPath $path -Raw -ErrorAction Stop)).Trim() -eq $token) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+                        return
+                    }
+                    catch { if ($attempt -eq 3) { throw }; Start-Sleep -Seconds 1 }
+                }
+            } -ArgumentList $lockPath, $lockToken
         }
     } catch { Write-Warning "Removing the capture lock failed: $($_.Exception.Message)" }
     try { if ($session) { Remove-PSSession $session } } catch { Write-Warning "Closing the session failed: $($_.Exception.Message)" }
