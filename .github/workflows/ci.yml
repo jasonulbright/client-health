@@ -74,18 +74,6 @@ jobs:
           Install-Module -Name Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck
           Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop
 
-      - name: DIAGNOSTIC monitor process exit
-        shell: pwsh
-        run: |
-          $nt = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-          New-Item -Path "$nt\Image File Execution Options\powershell.exe" -Force | Out-Null
-          New-ItemProperty -Path "$nt\Image File Execution Options\powershell.exe" -Name GlobalFlag -Value 512 -PropertyType DWord -Force | Out-Null
-          New-Item -Path "$nt\SilentProcessExit\powershell.exe" -Force | Out-Null
-          New-ItemProperty -Path "$nt\SilentProcessExit\powershell.exe" -Name ReportingMode -Value 2 -PropertyType DWord -Force | Out-Null
-          New-ItemProperty -Path "$nt\SilentProcessExit\powershell.exe" -Name LocalDumpFolder -Value 'C:\dumps' -PropertyType String -Force | Out-Null
-          New-ItemProperty -Path "$nt\SilentProcessExit\powershell.exe" -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
-          New-ItemProperty -Path "$nt\SilentProcessExit\powershell.exe" -Name MaximumNumberOfDumpFiles -Value 100 -PropertyType DWord -Force | Out-Null
-
       - name: Run the tests
         shell: powershell
         run: |
@@ -94,31 +82,11 @@ jobs:
           $config = New-PesterConfiguration
           $config.Run.Path = 'Tests'
           $config.Run.PassThru = $true
-          $config.Output.Verbosity = 'Detailed'
+          $config.Output.Verbosity = 'Normal'
           $result = Invoke-Pester -Configuration $config
           Write-Host ("host {0}: total {1}, passed {2}, failed {3}" -f $PSVersionTable.PSVersion, $result.TotalCount, $result.PassedCount, $result.FailedCount)
           if ($result.TotalCount -eq 0) { throw 'Pester found no tests' }
           if ($result.Result -ne 'Passed' -or $result.FailedCount -gt 0 -or $result.FailedBlocksCount -gt 0 -or $result.FailedContainersCount -gt 0) { throw 'Pester reported failures' }
-
-      - name: DIAGNOSTIC report
-        if: always()
-        shell: pwsh
-        run: |
-          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue |
-            Where-Object { $_.ProviderName -match 'Process Exit Monitor|Application Error|\.NET Runtime|Windows Error Reporting' } |
-            ForEach-Object { '--- {0:o} {1} {2}' -f $_.TimeCreated, $_.ProviderName, $_.Id; $_.Message }
-          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
-          "cdb present: $(Test-Path $cdb)"
-          $dumps = @(Get-ChildItem C:\dumps -Recurse -Filter *.dmp -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)
-          $dumps | ForEach-Object { '{0:o} {1} {2}' -f $_.LastWriteTime, $_.Length, $_.FullName }
-          # The dump of the test host is the last large powershell.exe dump.
-          if (Test-Path $cdb) {
-            foreach ($d in @($dumps | Where-Object Name -like 'powershell*' | Sort-Object Length -Descending | Select-Object -First 1)) {
-              "=== $($d.FullName)"
-              & $cdb -z $d.FullName -c '.loadby sos clr; ~*kb 25; !threads; ~*e !clrstack; !pe; q'
-            }
-          }
-
 
   test-pwsh:
     name: Pester (PowerShell 7)
