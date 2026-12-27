@@ -4,9 +4,13 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.26.0010] - 2026-12-26
+
+## 1 fix
+
 ### Fixed
 
-- The log now tells you to restart the tool after you save a site code in a session that started with no site. Before, the footer showed the site and the log only said that no site is chosen.
+- Tell the user to restart after a site code is saved.
 
 ### Changed
 
