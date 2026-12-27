@@ -162,13 +162,20 @@ Remove-Item -LiteralPath $exportDir -Recurse -Force -ErrorAction SilentlyContinu
 if (-not $defaultExisted -and (Test-Path -LiteralPath $defaultDir) -and @(Get-ChildItem -LiteralPath $defaultDir -Force).Count -eq 0) { Remove-Item -LiteralPath $defaultDir -Force -ErrorAction SilentlyContinue }
 [pscustomobject]$out
 '@
+    function Get-WorkTreeFile {
+        return @(Get-ChildItem -LiteralPath $script:Root -Recurse -File -Force | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } | ForEach-Object { $_.FullName } | Sort-Object)
+    }
     if ($script:WindowGuard.Allowed) {
-        # The extra script goes to the file that the measure script reads.
-        [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'StartProbe.extra.local.ps1'), $script:Extra, (New-Object System.Text.UTF8Encoding($true)))
-        try {
-            $script:Dark = Invoke-StartScriptProbe -Root $script:Root -MeasureScript $script:StartMeasureScript -Dark $true -TimeoutSeconds 600
-        } finally { Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'StartProbe.extra.local.ps1') -Force -ErrorAction SilentlyContinue }
+        $script:FileBefore = Get-WorkTreeFile
+        $script:Dark = Invoke-StartScriptProbe -Root $script:Root -MeasureScript $script:StartMeasureScript -ExtraScript $script:Extra -Dark $true -TimeoutSeconds 600
         $script:Light = Invoke-StartScriptProbe -Root $script:Root -MeasureScript $script:StartMeasureScript -Dark $false
+        $script:FileAfter = Get-WorkTreeFile
+    }
+}
+
+Describe 'The work tree after the start' -Skip:(-not $script:WindowGuard.Allowed) {
+    It 'holds the same files as before the start' {
+        @(Compare-Object -ReferenceObject $script:FileBefore -DifferenceObject $script:FileAfter | ForEach-Object { '{0} {1}' -f $_.SideIndicator, $_.InputObject }) | Should -BeNullOrEmpty
     }
 }
 
