@@ -1,64 +1,73 @@
 # Starts the real start-clienthealth.ps1 in a child Windows PowerShell process (STA), lets the window open, and runs the measure
 # script of a test inside the script scope of the start script, so that the test reads the real controls ($lstChecks,
 # $gridMatrix, $toggleTheme and the others) after the real start-up. The child writes plain data as JSON to a file.
-# The child runs a copy of the start script (start-clienthealth.probe.local.ps1, git ignores it) in which the last
-# ShowDialog call is replaced by the hook. Nothing else of the script changes.
+# The child runs in a copy of the tool in the temporary folder, because the app writes logs and saved state beside its start
+# script. The work tree gets no file (Q-305). In the copy, the last ShowDialog call of the start script is replaced by the
+# hook. Nothing else of the script changes.
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'The child process hands the measure script to the start script through environment variables only.')]
 param()
+
+function Copy-ProbeTree {
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Destination)
+    [void](New-Item -ItemType Directory -Path $Destination)
+    foreach ($objTop in @(Get-ChildItem -LiteralPath $Root -Force)) {
+        # Version control, worktrees and run output stay behind.
+        if (@('.git', '.claude', 'Logs', 'Reports', 'TestResults') -contains $objTop.Name -or $objTop.Name -match '\.local\.|\.(prefs|windowstate)\.json$') { continue }
+        Copy-Item -LiteralPath $objTop.FullName -Destination $Destination -Recurse -Force
+    }
+}
 
 function Invoke-StartScriptProbe {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$Root,
         [Parameter(Mandatory)][string]$MeasureScript,
+        # A script that the measure script dot-sources after the theme snapshots. Its output is the Extra value of the result.
+        [string]$ExtraScript = '',
         [bool]$Dark = $true,
         [string[]]$StartArgument = @(),
         [int]$TimeoutSeconds = 150
     )
-    $strShell = Join-Path $Root 'start-clienthealth.ps1'
-    $strCopy = Join-Path $Root 'start-clienthealth.probe.local.ps1'
-    $strPrefs = Join-Path $Root 'ClientHealth.prefs.json'
-    $strState = Join-Path $Root 'ClientHealth.windowstate.json'
-    $strMeasure = Join-Path $Root 'start-clienthealth.measure.local.ps1'
-    $strOut = Join-Path $Root 'start-clienthealth.probe.local.json'
-    $strText = [System.IO.File]::ReadAllText($strShell)
-    $strCall = '[void]$window.ShowDialog()'
-    $intLast = $strText.LastIndexOf($strCall)
-    if ($intLast -lt 0) { throw 'The last ShowDialog call of the start script was not found.' }
-    $strHook = '$window.Show()' + [Environment]::NewLine + '. ([scriptblock]::Create([System.IO.File]::ReadAllText($env:CH_PROBE_MEASURE)))' + [Environment]::NewLine + '$window.Close()'
-    [System.IO.File]::WriteAllText($strCopy, $strText.Substring(0, $intLast) + $strHook + $strText.Substring($intLast + $strCall.Length), (New-Object System.Text.UTF8Encoding($true)))
-    [System.IO.File]::WriteAllText($strMeasure, $MeasureScript, (New-Object System.Text.UTF8Encoding($true)))
-    # The saved theme of the start: the prefs file of the app, written for the probe and removed after it.
-    $boolHadPrefs = Test-Path -LiteralPath $strPrefs
-    $strOldPrefs = $null
-    if ($boolHadPrefs) { $strOldPrefs = [System.IO.File]::ReadAllText($strPrefs) }
-    $boolHadState = Test-Path -LiteralPath $strState
-    $strOldState = $null
-    if ($boolHadState) { $strOldState = [System.IO.File]::ReadAllText($strState) }
+    $strTree = Join-Path ([System.IO.Path]::GetTempPath()) ('chprobe-' + [guid]::NewGuid().ToString('N'))
     try {
-        [System.IO.File]::WriteAllText($strPrefs, ('{{"DarkMode": {0}}}' -f $(if ($Dark) { 'true' } else { 'false' })))
-        if ($boolHadState) { Remove-Item -LiteralPath $strState -Force }
-        if (Test-Path -LiteralPath $strOut) { Remove-Item -LiteralPath $strOut -Force }
+        Copy-ProbeTree -Root $Root -Destination $strTree
+        $strShell = Join-Path $strTree 'start-clienthealth.ps1'
+        $strCopy = Join-Path $strTree 'start-clienthealth.probe.local.ps1'
+        $strMeasure = Join-Path $strTree 'start-clienthealth.measure.local.ps1'
+        $strOut = Join-Path $strTree 'start-clienthealth.probe.local.json'
+        $strErrPath = Join-Path $strTree 'start-clienthealth.probe.local.err'
+        $strText = [System.IO.File]::ReadAllText($strShell)
+        $strCall = '[void]$window.ShowDialog()'
+        $intLast = $strText.LastIndexOf($strCall)
+        if ($intLast -lt 0) { throw 'The last ShowDialog call of the start script was not found.' }
+        $strHook = '$window.Show()' + [Environment]::NewLine + '. ([scriptblock]::Create([System.IO.File]::ReadAllText($env:CH_PROBE_MEASURE)))' + [Environment]::NewLine + '$window.Close()'
+        [System.IO.File]::WriteAllText($strCopy, $strText.Substring(0, $intLast) + $strHook + $strText.Substring($intLast + $strCall.Length), (New-Object System.Text.UTF8Encoding($true)))
+        [System.IO.File]::WriteAllText($strMeasure, $MeasureScript, (New-Object System.Text.UTF8Encoding($true)))
+        if ($ExtraScript) { [System.IO.File]::WriteAllText((Join-Path $strTree 'Tests\StartProbe.extra.local.ps1'), $ExtraScript, (New-Object System.Text.UTF8Encoding($true))) }
+        # The saved theme of the start: the prefs file of the app, written for the probe.
+        [System.IO.File]::WriteAllText((Join-Path $strTree 'ClientHealth.prefs.json'), ('{{"DarkMode": {0}}}' -f $(if ($Dark) { 'true' } else { 'false' })))
         $env:CH_PROBE_MEASURE = $strMeasure
         $env:CH_PROBE_OUT = $strOut
-        $env:CH_PROBE_ROOT = $Root
-        $arrArg = @('-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $strCopy) + $StartArgument
+        $env:CH_PROBE_ROOT = $strTree
+        $arrArg = @('-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $strCopy)) + $StartArgument
         $objProc = Start-Process -FilePath (Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList $arrArg -PassThru -WindowStyle Hidden `
-            -RedirectStandardError (Join-Path $Root 'start-clienthealth.probe.local.err') -RedirectStandardOutput (Join-Path $Root 'start-clienthealth.probe.local.log')
+            -RedirectStandardError $strErrPath -RedirectStandardOutput (Join-Path $strTree 'start-clienthealth.probe.local.log')
         if (-not $objProc.WaitForExit($TimeoutSeconds * 1000)) { try { $objProc.Kill() } catch { $null = $_ }; throw ('The probe of the start script did not end in {0} s.' -f $TimeoutSeconds) }
         if (-not (Test-Path -LiteralPath $strOut)) {
             $strErr = ''
-            $strErrPath = Join-Path $Root 'start-clienthealth.probe.local.err'
             if (Test-Path -LiteralPath $strErrPath) { $strErr = [System.IO.File]::ReadAllText($strErrPath) }
             throw ('The probe wrote no result. Exit code {0}. {1}' -f $objProc.ExitCode, $strErr)
         }
         return (ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($strOut)))
     }
     finally {
-        Remove-Item -LiteralPath $env:CH_PROBE_MEASURE, $strCopy -Force -ErrorAction SilentlyContinue
         Remove-Item Env:\CH_PROBE_MEASURE, Env:\CH_PROBE_OUT, Env:\CH_PROBE_ROOT -ErrorAction SilentlyContinue
-        if ($boolHadPrefs) { [System.IO.File]::WriteAllText($strPrefs, $strOldPrefs) } else { Remove-Item -LiteralPath $strPrefs -Force -ErrorAction SilentlyContinue }
-        if ($boolHadState) { [System.IO.File]::WriteAllText($strState, $strOldState) } else { Remove-Item -LiteralPath $strState -Force -ErrorAction SilentlyContinue }
+        # The child can hold a file for a moment after it ends.
+        foreach ($intTry in 1..5) {
+            Remove-Item -LiteralPath $strTree -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $strTree)) { break }
+            Start-Sleep -Milliseconds 500
+        }
     }
 }
 

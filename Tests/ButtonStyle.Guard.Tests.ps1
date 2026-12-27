@@ -12,8 +12,9 @@
 #>
 
 BeforeDiscovery {
+    . "$PSScriptRoot\SourceFiles.ps1"
     $script:Root = Split-Path -Path $PSScriptRoot -Parent
-    $script:Files = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File |
+    $script:Files = @(Get-ChildItem -LiteralPath $script:Root -Recurse -File | Select-SourceFile -Root $script:Root |
             Where-Object { $_.Extension -in '.xaml', '.ps1' } |
             Where-Object { $_.FullName.Substring($script:Root.Length) -notmatch '^[\\/]Lib[\\/]|[\\/](Tests|\.git|\.claude|node_modules|TestResults|docs|tools)[\\/]' } |
             Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'TargetType="Button"' } |
@@ -23,7 +24,7 @@ BeforeDiscovery {
 Describe 'Button styles' {
     It 'finds the files with button styles' {
         $root = Split-Path -Path $PSScriptRoot -Parent
-        @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter MainWindow.xaml).Count | Should -BeGreaterThan 0
+        @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter MainWindow.xaml | Select-SourceFile -Root $root).Count | Should -BeGreaterThan 0
     }
 
     It 'draws no heavy or text-colored border in <Name>' -ForEach $script:Files {
