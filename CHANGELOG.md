@@ -8,6 +8,7 @@ All notable changes to Client Health are documented in this file.
 
 - Never remove or change the capture lock of another owner.
 - Stop a guide capture that loses its lock, and keep other files.
+- Clean up without an error when the capture lock file is removed.
 - Keep test run output out of the work tree and the guard tests.
 
 ## [2026.12.26.0010] - 2026-12-26
