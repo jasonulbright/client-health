@@ -4,6 +4,11 @@ All notable changes to Client Health are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Never remove or change the capture lock of another owner.
+- Stop a guide capture that loses its lock, and keep other files.
+
 ## [2026.12.26.0010] - 2026-12-26
 
 ## 1 fix
