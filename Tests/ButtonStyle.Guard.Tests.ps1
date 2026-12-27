@@ -21,6 +21,10 @@ BeforeDiscovery {
             ForEach-Object { @{ Path = $_.FullName; Name = $_.FullName.Substring($script:Root.Length + 1) } })
 }
 
+BeforeAll {
+    . "$PSScriptRoot\SourceFiles.ps1"
+}
+
 Describe 'Button styles' {
     It 'finds the files with button styles' {
         $root = Split-Path -Path $PSScriptRoot -Parent

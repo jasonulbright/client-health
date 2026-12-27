@@ -19,6 +19,10 @@ BeforeDiscovery {
     $script:ScriptFiles = @($script:OwnFiles | Where-Object { $_.Name -like '*.ps1' -or $_.Name -like '*.psm1' })
 }
 
+BeforeAll {
+    . "$PSScriptRoot\SourceFiles.ps1"
+}
+
 Describe 'Muted and secondary text brushes' {
     It 'does not use Gray2 to Gray7 as a Foreground in <Name>' -ForEach $script:OwnFiles {
         $text = Get-Content -LiteralPath $Path -Raw

@@ -19,6 +19,10 @@ BeforeDiscovery {
             ForEach-Object { @{ Path = $_.FullName; Name = $_.FullName.Substring($script:Root.Length + 1) } })
 }
 
+BeforeAll {
+    . "$PSScriptRoot\SourceFiles.ps1"
+}
+
 Describe 'PowerShell source and data files are plain ASCII' {
     It 'checks at least one PowerShell file' {
         # BeforeDiscovery variables are not visible in the run phase: look again.
